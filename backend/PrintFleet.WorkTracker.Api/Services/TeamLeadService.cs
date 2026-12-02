@@ -357,7 +357,7 @@ public class TeamLeadService : ITeamLeadService
         if (!_email.CanSend) return 0;
         var now = DateTime.UtcNow;
         var due = await _db.EmailDeliveries
-            .Include(x => x.Recipient).ThenInclude(x => x.Notice).ThenInclude(x => x.Sender)
+            .Include(x => x.Recipient!).ThenInclude(x => x.Notice).ThenInclude(x => x.Sender)
             .Where(x => x.Kind == EmailDeliveryKinds.TeamNotice && x.RecipientId != null && x.Status == EmailDeliveryStatuses.Pending && (x.NextAttemptAt == null || x.NextAttemptAt <= now))
             .OrderBy(x => x.UpdatedAt)
             .Take(20)

@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
+using System.Threading.RateLimiting;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -16,18 +18,29 @@ using QuestPDF.Infrastructure;
 
 QuestPDF.Settings.License = LicenseType.Community;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    // A published release (web app in wwwroot next to the exe) reads settings and pages from its own folder,
+    // whatever the working folder is. As a Windows service that would otherwise be System32.
+    ContentRootPath = WindowsServiceHelpers.IsWindowsService() || File.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html"))
+        ? AppContext.BaseDirectory
+        : default
+});
 builder.Configuration.AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.local.json", optional: true, reloadOnChange: true);
+builder.Host.UseWindowsService(options => options.ServiceName = "WorkTracker");
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("Set ConnectionStrings__DefaultConnection before starting the API.");
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("Set ConnectionStrings__DefaultConnection before starting the API.");
 
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException("Set Jwt__Key before starting the API.");
-if (builder.Environment.IsProduction() && jwtKey.Contains("DEV_ONLY", StringComparison.Ordinal))
-    throw new InvalidOperationException("Replace the development JWT key before running in Production.");
+var signingKey = JwtSigningKey.Resolve(builder.Configuration["Jwt:Key"], builder.Environment.IsDevelopment());
+builder.Services.AddSingleton(signingKey);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddMemoryCache();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -40,12 +53,30 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            IssuerSigningKey = signingKey.SecurityKey,
             RoleClaimType = System.Security.Claims.ClaimTypes.Role,
             NameClaimType = System.Security.Claims.ClaimTypes.Name,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        options.Events = new JwtBearerEvents { OnTokenValidated = SessionCheck.OnTokenValidated };
     });
+
+// Sign-in, Microsoft sign-in and invitation links are public, so limit how fast one address can call them.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, ct) => new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
+        new { message = "Too many attempts from this network. Wait a minute and try again." }, ct));
+    options.AddPolicy("public-auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+
+// Behind the HTTPS proxy on the same machine, trust its client address and scheme headers.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+});
 
 builder.Services.AddAuthorization();
 builder.Services.AddControllers(options => options.Filters.Add(new ValidationActionFilter()));
@@ -111,9 +142,12 @@ builder.Services.AddHostedService<DailyReminderService>();
 builder.Services.AddHostedService<PlanReminderService>();
 builder.Services.AddHostedService<TeamMailDispatcher>();
 
+// In production the web app is served by this same site, so only listed origins need CORS.
+// Development also allows the local network so the Vite dev server can be opened from another PC.
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
+var allowLanOrigins = builder.Environment.IsDevelopment();
 builder.Services.AddCors(options => options.AddPolicy("frontend", policy =>
-    policy.SetIsOriginAllowed(origin => IsFrontendOrigin(origin, origins))
+    policy.SetIsOriginAllowed(origin => IsFrontendOrigin(origin, origins, allowLanOrigins))
         .AllowAnyHeader()
         .AllowAnyMethod()));
 
@@ -133,12 +167,40 @@ if (MicrosoftLoginRules.IsReady(microsoftLogin))
     app.Logger.LogInformation("Sign in with Microsoft is enabled.");
 else if (microsoftLogin.Enabled)
     app.Logger.LogWarning("Sign in with Microsoft is turned on, but TenantId or ClientId is missing. The button will explain that until both are set.");
+if (signingKey.Generated)
+    app.Logger.LogWarning("No Jwt:Key is set, so a temporary sign-in key was made for this run. Everyone signs in again after a restart. Set Jwt:Key in appsettings.Development.local.json to keep sessions.");
+
+app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionMiddleware>();
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    await next();
+});
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseCors("frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+// For monitoring and the install script: is the site up, and can it reach the database?
+app.MapGet("/api/health", async (AppDbContext db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct)
+        ? Results.Ok(new { status = "ok" })
+        : Results.Json(new { status = "database unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable))
+    .AllowAnonymous();
+
+// The built web app lives in wwwroot. Any page address that is not an API call or a file gets index.html,
+// so links such as /attendance/reports open directly. Unknown /api addresses still return 404, and so do missing files (nonfile), which also lets the static file middleware serve real ones.
+if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? "", "index.html")))
+    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html");
 
 var designTime = AppDomain.CurrentDomain.GetAssemblies()
     .Any(assembly => assembly.GetName().Name == "Microsoft.EntityFrameworkCore.Design");
@@ -148,17 +210,17 @@ if (!designTime)
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
     await DbSeeder.SeedAsync(db, app.Environment.IsDevelopment() || app.Configuration.GetValue("Seed:Enabled", false));
-    if (app.Environment.IsDevelopment())
-    {
-        app.Logger.LogInformation("Development logins use password {Password}. Team Lead: lead@company.com", DbSeeder.DevPassword);
-    }
+    var firstAdmin = await DbSeeder.EnsureFirstAdminAsync(db,
+        app.Configuration["Bootstrap:AdminEmail"], app.Configuration["Bootstrap:AdminName"], app.Configuration["Bootstrap:AdminPassword"]);
+    if (firstAdmin is not null) app.Logger.LogWarning("{FirstAdmin}", firstAdmin);
 }
 
 app.Run();
 
-static bool IsFrontendOrigin(string origin, string[] configured)
+static bool IsFrontendOrigin(string origin, string[] configured, bool allowLan)
 {
     if (configured.Contains(origin, StringComparer.OrdinalIgnoreCase)) return true;
+    if (!allowLan) return false;
     if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
     if (uri.Scheme is not "http" and not "https") return false;
 

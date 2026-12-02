@@ -64,13 +64,11 @@ type Report = {
   }[];
 };
 type Holiday = { id: string; name: string; holidayDate: string; holidayType: string; departmentId?: string | null; departmentName?: string | null };
-type Calendar = { departmentId: string; departmentName: string; weeklyOffs: number[]; alternateSaturday: string };
 type NumberRow = { userId: string; name: string; departmentName?: string | null; employeeNumber?: string | null };
 type Correction = { id: string; userId: string; userName: string; date: string; requestedStatus: string; reason: string; status: string };
 
 const statuses = ["Present", "Leave", "CompOff", "OD", "Absent", "WeeklyOff", "Holiday", "NotMarked"];
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const saturdayRules = ["None", "AllOff", "SecondAndFourth", "FirstAndThird"];
 
 function monthValue(year: number, month: number) {
   return `${year}-${String(month).padStart(2, "0")}`;
@@ -93,7 +91,6 @@ export function AttendancePage({ view }: { view: View }) {
   const [employeeId, setEmployeeId] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
-  const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [numbers, setNumbers] = useState<NumberRow[]>([]);
   const [corrections, setCorrections] = useState<Correction[]>([]);
   const [reason, setReason] = useState("");
@@ -116,7 +113,6 @@ export function AttendancePage({ view }: { view: View }) {
     if (view === "holidays" || view === "settings") {
       api<Holiday[]>(`/api/attendance/holidays?year=${year}`).then(setHolidays).catch((err) => setError(errorText(err)));
       if (view === "settings") {
-        api<Calendar[]>("/api/attendance/calendars").then(setCalendars).catch((err) => setError(errorText(err)));
         api<NumberRow[]>("/api/attendance/employees").then(setNumbers).catch((err) => setError(errorText(err)));
       }
       return;
@@ -182,7 +178,7 @@ export function AttendancePage({ view }: { view: View }) {
   function titles() {
     if (view === "reports") return role === "CEO" ? ["Organization Attendance Overview", "Approved and in-progress attendance, read only."] : ["Attendance Reports", "Department totals for the selected month."];
     if (view === "holidays") return ["Holiday Calendar", "Company holidays used by attendance calculations."];
-    if (view === "settings") return ["Attendance Settings", "Work calendars and employee numbers."];
+    if (view === "settings") return ["Attendance Settings", "Employee numbers. Week offs are personal: each person marks their own on My Daily Work."];
     if (role === "TeamMember") return ["My Attendance", "Your recorded attendance. Unmarked days are not absences."];
     if (role === "CEO") return ["Department Attendance", "Read-only attendance for the selected department."];
     if (role === "TeamLead") return ["My Team Attendance", month?.departmentName ?? "Your department"];
@@ -242,10 +238,7 @@ export function AttendancePage({ view }: { view: View }) {
       ) : null}
 
       {view === "settings" ? (
-        <SettingsPanel calendars={calendars} numbers={numbers} onCalendar={(calendar) => run(async () => {
-          await api(`/api/attendance/calendars/${calendar.departmentId}`, { method: "PUT", body: JSON.stringify({ weeklyOffs: calendar.weeklyOffs, alternateSaturday: calendar.alternateSaturday }) });
-          toast(`${calendar.departmentName} calendar saved.`);
-        })} onNumber={(row) => run(async () => {
+        <SettingsPanel numbers={numbers} onNumber={(row) => run(async () => {
           await api(`/api/attendance/employees/${row.userId}/number`, { method: "PUT", body: JSON.stringify({ employeeNumber: row.employeeNumber }) });
           toast("Employee number saved.");
         })} />
@@ -521,7 +514,7 @@ function RegisterTable({ month, people }: { month: Month; people: Employee[] }) 
           ))}
         </tbody>
       </table>
-      <p className="px-3 py-2 text-xs text-muted">Total working days = present days + outstation duty days. Available working days this month: {month.availableWorkingDays}. Weekly offs and holidays are excluded. Compensatory off is not present.</p>
+      <p className="px-3 py-2 text-xs text-muted">Total working days = present days + outstation duty days. Available working days this month: {month.availableWorkingDays}. Only holidays are excluded here; each person's own week offs are excluded from their counts. Compensatory off is not present.</p>
     </div>
   );
 }
@@ -597,45 +590,14 @@ function HolidayPanel(props: {
   );
 }
 
-function SettingsPanel({ calendars, numbers, onCalendar, onNumber }: {
-  calendars: Calendar[];
+function SettingsPanel({ numbers, onNumber }: {
   numbers: NumberRow[];
-  onCalendar: (calendar: Calendar) => void;
   onNumber: (row: NumberRow) => void;
 }) {
-  const [rows, setRows] = useState(calendars);
   const [people, setPeople] = useState(numbers);
-  useEffect(() => setRows(calendars), [calendars]);
   useEffect(() => setPeople(numbers), [numbers]);
   return (
     <div className="space-y-6">
-      <section>
-        <h2 className="mb-2 text-lg font-semibold">Department work calendars</h2>
-        <div className="space-y-3">
-          {rows.map((calendar) => (
-            <div key={calendar.departmentId} className="rounded-2xl border border-line bg-white p-4">
-              <div className="mb-2 font-semibold">{calendar.departmentName}</div>
-              <div className="mb-2 flex flex-wrap gap-2">
-                {dayNames.map((name, index) => (
-                  <label key={name} className="flex items-center gap-1 text-sm">
-                    <input type="checkbox" checked={calendar.weeklyOffs.includes(index)} onChange={(event) => {
-                      const weeklyOffs = event.target.checked ? [...calendar.weeklyOffs, index] : calendar.weeklyOffs.filter((day) => day !== index);
-                      setRows((current) => current.map((item) => item.departmentId === calendar.departmentId ? { ...item, weeklyOffs } : item));
-                    }} />
-                    {name} off
-                  </label>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select className={inputClass} style={{ width: 260 }} value={calendar.alternateSaturday} onChange={(event) => setRows((current) => current.map((item) => item.departmentId === calendar.departmentId ? { ...item, alternateSaturday: event.target.value } : item))} aria-label={`${calendar.departmentName} Saturday rule`}>
-                  {saturdayRules.map((rule) => <option key={rule} value={rule}>{label(rule)}</option>)}
-                </select>
-                <Button onClick={() => onCalendar(rows.find((item) => item.departmentId === calendar.departmentId) ?? calendar)}>Save calendar</Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
       <section>
         <h2 className="mb-2 text-lg font-semibold">Employee numbers</h2>
         <p className="mb-2 text-sm text-muted">Existing people stay valid until a number is entered. Numbers are not generated automatically.</p>

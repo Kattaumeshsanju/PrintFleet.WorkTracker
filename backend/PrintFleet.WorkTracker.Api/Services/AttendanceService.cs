@@ -20,8 +20,6 @@ public interface IAttendanceService
     Task<IReadOnlyList<CompanyHolidayDto>> HolidaysAsync(int year, CancellationToken ct);
     Task<CompanyHolidayDto> SaveHolidayAsync(SaveHolidayRequest request, CancellationToken ct);
     Task DeleteHolidayAsync(Guid id, CancellationToken ct);
-    Task<IReadOnlyList<DepartmentCalendarDto>> CalendarsAsync(CancellationToken ct);
-    Task<DepartmentCalendarDto> SaveCalendarAsync(Guid departmentId, SaveCalendarRequest request, CancellationToken ct);
     Task<AttendanceReportDto> ReportAsync(int year, int month, CancellationToken ct);
     Task<IReadOnlyList<AttendanceEmployeeNumberDto>> EmployeeNumbersAsync(CancellationToken ct);
     Task SetEmployeeNumberAsync(Guid userId, string? employeeNumber, CancellationToken ct);
@@ -100,13 +98,18 @@ public class AttendanceService : IAttendanceService
     {
         var department = await EditableDepartmentAsync(request.DepartmentId, ct);
         await EnsureEditableAsync(department.Id, request.Date.Year, request.Date.Month, ct);
-        var calendar = await CalendarAsync(department.Id, ct);
         var holidays = await HolidayDatesAsync(department.Id, request.Date.Year, ct);
-        if (!AttendanceRules.IsWorkingDay(request.Date, calendar, holidays))
-            throw new AppException("That date is a weekly off or a company holiday.");
+        if (!AttendanceRules.IsWorkingDay(request.Date, AttendanceRules.NoWeeklyOffs, holidays))
+            throw new AppException("That date is a company holiday.");
         var people = await ActiveMembersAsync(department.Id, ct);
         var marked = await _db.AttendanceDays.Where(x => x.DepartmentId == department.Id && x.AttendanceDate == request.Date).Select(x => x.UserId).ToListAsync(ct);
         var markedIds = marked.ToHashSet();
+        // People who marked this date as their week off on My Daily Work are not marked present.
+        var personIds = people.Select(person => person.Id).ToArray();
+        markedIds.UnionWith(await _db.DailySubmissions.AsNoTracking()
+            .Where(x => personIds.Contains(x.UserId) && x.WorkDate == request.Date && x.DayType == DayTypes.WeekOff)
+            .Select(x => x.UserId)
+            .ToListAsync(ct));
         foreach (var person in people.Where(person => !markedIds.Contains(person.Id)))
         {
             var row = new AttendanceDay
@@ -134,11 +137,13 @@ public class AttendanceService : IAttendanceService
         if (request.EndDate.Year != request.StartDate.Year || request.EndDate.Month != request.StartDate.Month)
             throw new AppException("A range must stay inside one month.");
         var user = await EditableUserAsync(request.UserId, request.StartDate, ct);
-        var calendar = await CalendarAsync(user.DepartmentId!.Value, ct);
-        var holidays = await HolidayDatesAsync(user.DepartmentId.Value, request.StartDate.Year, ct);
-        var days = AttendanceRules.WorkingDaysInRange(request.StartDate, request.EndDate, calendar, holidays);
+        var holidays = await HolidayDatesAsync(user.DepartmentId!.Value, request.StartDate.Year, ct);
+        var weekOffs = await PersonalWeekOffsAsync(user.Id, request.StartDate, request.EndDate, ct);
+        var days = AttendanceRules.WorkingDaysInRange(request.StartDate, request.EndDate, AttendanceRules.NoWeeklyOffs, holidays)
+            .Where(day => !weekOffs.Contains(day))
+            .ToList();
         if (days.Count == 0)
-            throw new AppException("That range has no working days after weekly offs and holidays.");
+            throw new AppException("That range has no working days after holidays and the person's week offs.");
         var existing = await _db.AttendanceDays.Where(x => x.UserId == user.Id && x.AttendanceDate >= request.StartDate && x.AttendanceDate <= request.EndDate).ToListAsync(ct);
         var otherDepartment = existing.FirstOrDefault(row => days.Contains(row.AttendanceDate) && row.DepartmentId != user.DepartmentId);
         if (otherDepartment is not null)
@@ -247,33 +252,6 @@ public class AttendanceService : IAttendanceService
         var row = await _db.CompanyHolidays.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Holiday was not found.", StatusCodes.Status404NotFound);
         _db.CompanyHolidays.Remove(row);
         await _db.SaveChangesAsync(ct);
-    }
-
-    public async Task<IReadOnlyList<DepartmentCalendarDto>> CalendarsAsync(CancellationToken ct)
-    {
-        if (!_current.IsAdmin) throw new AppException("Only an admin can view work calendars.", StatusCodes.Status403Forbidden);
-        var departments = await _db.Departments.AsNoTracking().OrderBy(x => x.Name).ToListAsync(ct);
-        var calendars = await _db.DepartmentWorkCalendars.AsNoTracking().ToDictionaryAsync(x => x.DepartmentId, ct);
-        return departments.Select(department => MapCalendar(department, calendars.GetValueOrDefault(department.Id))).ToList();
-    }
-
-    public async Task<DepartmentCalendarDto> SaveCalendarAsync(Guid departmentId, SaveCalendarRequest request, CancellationToken ct)
-    {
-        if (!_current.IsAdmin) throw new AppException("Only an admin can change a work calendar.", StatusCodes.Status403Forbidden);
-        if (!AlternateSaturdayRules.All.Contains(request.AlternateSaturday))
-            throw new AppException("Choose a valid Saturday arrangement.");
-        var department = await _db.Departments.FirstOrDefaultAsync(x => x.Id == departmentId, ct)
-            ?? throw new AppException("Department was not found.", StatusCodes.Status404NotFound);
-        var row = await _db.DepartmentWorkCalendars.FirstOrDefaultAsync(x => x.DepartmentId == departmentId, ct);
-        if (row is null)
-        {
-            row = new DepartmentWorkCalendar { DepartmentId = departmentId };
-            _db.DepartmentWorkCalendars.Add(row);
-        }
-        row.WeeklyOffs = AttendanceRules.FormatOffs(request.WeeklyOffs.Where(day => day is >= 0 and <= 6).Select(day => (DayOfWeek)day));
-        row.AlternateSaturday = request.AlternateSaturday;
-        await _db.SaveChangesAsync(ct);
-        return MapCalendar(department, row);
     }
 
     public async Task<AttendanceReportDto> ReportAsync(int year, int month, CancellationToken ct)
@@ -456,12 +434,11 @@ public class AttendanceService : IAttendanceService
     {
         if (month is < 1 or > 12) throw new AppException("Month must be between 1 and 12.");
         var selfOnly = _current.Role == Roles.TeamMember;
-        var calendar = await CalendarAsync(department.Id, ct);
         var holidayRows = await _db.CompanyHolidays.AsNoTracking()
             .Where(x => x.HolidayDate.Year == year && x.HolidayDate.Month == month && (x.DepartmentId == null || x.DepartmentId == department.Id))
             .ToListAsync(ct);
         var holidayDates = holidayRows.Select(x => x.HolidayDate).ToHashSet();
-        var working = AttendanceRules.WorkingDays(year, month, calendar, holidayDates);
+        var working = AttendanceRules.WorkingDays(year, month, AttendanceRules.NoWeeklyOffs, holidayDates);
         var register = await FindRegisterAsync(department.Id, year, month, ct);
         var start = new DateOnly(year, month, 1);
         var end = start.AddMonths(1).AddDays(-1);
@@ -494,8 +471,15 @@ public class AttendanceService : IAttendanceService
         {
             var own = marks.Where(mark => mark.UserId == person.Id).Select(mark => (mark.AttendanceDate, mark.Status)).ToList();
             var held = elsewhere.Where(mark => mark.UserId == person.Id).Select(mark => mark.AttendanceDate).ToHashSet();
-            var math = AttendanceRules.Summarize(working, own);
-            var unmarked = Math.Max(0, math.Unmarked - held.Count(working.Contains));
+            // A week off is personal: WeeklyOff in attendance, or Week off marked on My Daily Work.
+            var dailyWeekOffs = submissions
+                .Where(row => row.UserId == person.Id && row.DayType == DayTypes.WeekOff && !own.Any(mark => mark.AttendanceDate == row.WorkDate))
+                .Select(row => row.WorkDate)
+                .ToList();
+            var weekOffs = own.Where(mark => mark.Status == AttendanceStatuses.WeeklyOff).Select(mark => mark.AttendanceDate).Concat(dailyWeekOffs).ToHashSet();
+            var personWorking = working.Where(day => !weekOffs.Contains(day)).ToList();
+            var math = AttendanceRules.Summarize(personWorking, own);
+            var unmarked = Math.Max(0, math.Unmarked - held.Count(personWorking.Contains));
             var leaveSpan = AttendanceRules.Span(own, AttendanceStatuses.Leave, AttendanceStatuses.CompOff);
             var odSpan = AttendanceRules.Span(own, AttendanceStatuses.Od);
             var remark = string.Join("; ", marks.Where(mark => mark.UserId == person.Id && !string.IsNullOrWhiteSpace(mark.Remarks)).Select(mark => mark.Remarks).Distinct());
@@ -523,14 +507,19 @@ public class AttendanceService : IAttendanceService
                     Remarks = mark.Remarks,
                     LeaveType = mark.LeaveType,
                     EarnedDate = mark.EarnedDate
-                }).ToList()
+                }).Concat(dailyWeekOffs.Select(date => new AttendanceMarkDto
+                {
+                    Date = date,
+                    Status = AttendanceStatuses.WeeklyOff,
+                    Remarks = "Week off marked on My Daily Work"
+                })).OrderBy(mark => mark.Date).ToList()
             });
             if (string.IsNullOrWhiteSpace(person.EmployeeNumber))
                 warnings.Add($"{person.Name} has no employee number.");
-            var openDays = working.Where(day => !own.Any(mark => mark.AttendanceDate == day) && !held.Contains(day)).ToList();
+            var openDays = personWorking.Where(day => !own.Any(mark => mark.AttendanceDate == day) && !held.Contains(day)).ToList();
             if (openDays.Count > 0)
                 warnings.Add($"{person.Name} has {openDays.Count} unmarked working day{(openDays.Count == 1 ? "" : "s")}.");
-            foreach (var day in held.Where(working.Contains))
+            foreach (var day in held.Where(personWorking.Contains))
                 warnings.Add($"{person.Name} already has attendance on {day:dd MMM} from another department.");
             foreach (var mark in own.Where(mark => mark.Status == AttendanceStatuses.Present))
             {
@@ -682,10 +671,17 @@ public class AttendanceService : IAttendanceService
         return await _db.Departments.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync(ct);
     }
 
-    private async Task<WorkCalendarConfig> CalendarAsync(Guid departmentId, CancellationToken ct)
+    private async Task<HashSet<DateOnly>> PersonalWeekOffsAsync(Guid userId, DateOnly start, DateOnly end, CancellationToken ct)
     {
-        var row = await _db.DepartmentWorkCalendars.AsNoTracking().FirstOrDefaultAsync(x => x.DepartmentId == departmentId, ct);
-        return row is null ? AttendanceRules.Default : AttendanceRules.Parse(row.WeeklyOffs, row.AlternateSaturday);
+        var fromDaily = await _db.DailySubmissions.AsNoTracking()
+            .Where(x => x.UserId == userId && x.WorkDate >= start && x.WorkDate <= end && x.DayType == DayTypes.WeekOff)
+            .Select(x => x.WorkDate)
+            .ToListAsync(ct);
+        var fromAttendance = await _db.AttendanceDays.AsNoTracking()
+            .Where(x => x.UserId == userId && x.AttendanceDate >= start && x.AttendanceDate <= end && x.Status == AttendanceStatuses.WeeklyOff)
+            .Select(x => x.AttendanceDate)
+            .ToListAsync(ct);
+        return fromDaily.Concat(fromAttendance).ToHashSet();
     }
 
     private async Task<HashSet<DateOnly>> HolidayDatesAsync(Guid departmentId, int year, CancellationToken ct)
@@ -699,18 +695,6 @@ public class AttendanceService : IAttendanceService
         if (_current.Role is Roles.Admin or Roles.TeamLead or Roles.TeamMember) return;
         if (_current.Role == Roles.Ceo && await _access.CanViewOrganizationOverviewAsync(ct)) return;
         throw new AppException("You cannot view attendance.", StatusCodes.Status403Forbidden);
-    }
-
-    private static DepartmentCalendarDto MapCalendar(Department department, DepartmentWorkCalendar? row)
-    {
-        var config = row is null ? AttendanceRules.Default : AttendanceRules.Parse(row.WeeklyOffs, row.AlternateSaturday);
-        return new DepartmentCalendarDto
-        {
-            DepartmentId = department.Id,
-            DepartmentName = department.Name,
-            WeeklyOffs = config.WeeklyOffs.Select(day => (int)day).Order().ToList(),
-            AlternateSaturday = config.AlternateSaturday
-        };
     }
 
     private void AddChange(Guid? dayId, Guid? registerId, Guid userId, string action, string? previous, string? next, string? reason)

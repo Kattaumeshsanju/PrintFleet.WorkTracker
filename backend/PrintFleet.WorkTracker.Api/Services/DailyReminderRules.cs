@@ -37,7 +37,7 @@ public static class DailyReminderRules
         if (!workingDay) return false;
         if (submissionStatus == SubmissionStatuses.Submitted) return false;
         if (IsAwayInAttendance(attendanceStatus)) return false;
-        return dayType is not (DayTypes.Holiday or DayTypes.Leave);
+        return dayType is not (DayTypes.Holiday or DayTypes.Leave or DayTypes.WeekOff);
     }
 
     public static IReadOnlyList<DailyReminderCandidate> Select(

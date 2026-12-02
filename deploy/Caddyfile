@@ -1,0 +1,15 @@
+# Caddy gives WorkTracker HTTPS with a free, auto-renewing certificate.
+# Replace worktracker.example.com with the real domain. Its DNS A record must point at the
+# server's public IP, and ports 80 and 443 must reach this server from the internet.
+
+worktracker.example.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# WorkTracker listens only on this machine (see Urls in appsettings.Production.local.json).
+	reverse_proxy 127.0.0.1:5080
+}

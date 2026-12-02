@@ -13,6 +13,10 @@ public static class DbSeeder
     private static readonly Guid Rahul = Guid.Parse("10000000-0000-0000-0000-000000000004");
     private static readonly Guid Anita = Guid.Parse("10000000-0000-0000-0000-000000000006");
     private static readonly Guid Meera = Guid.Parse("10000000-0000-0000-0000-000000000007");
+    private static readonly Guid Admin = Guid.Parse("10000000-0000-0000-0000-000000000008");
+
+    /// <summary>Created by the Departments migration.</summary>
+    public static readonly Guid MachineSoftware = Guid.Parse("20000000-0000-0000-0000-000000000001");
 
     private static readonly Guid Hmi = Guid.Parse("20000000-0000-0000-0000-000000000001");
     private static readonly Guid Laser = Guid.Parse("20000000-0000-0000-0000-000000000002");
@@ -38,6 +42,15 @@ public static class DbSeeder
             [Meera] = SheetId(7)
         };
 
+        // The sample team belongs to a department, or team-lead pages refuse it.
+        var department = await db.Departments.AnyAsync(x => x.Id == MachineSoftware, ct) ? MachineSoftware : (Guid?)null;
+        if (department is null)
+        {
+            department = MachineSoftware;
+            db.Departments.Add(new Department { Id = MachineSoftware, Name = "Machine Software", CreatedAt = now });
+        }
+
+        db.Users.Add(User(Admin, "Admin", "admin@company.com", Roles.Admin, "Administrator", hash, now, departmentId: null));
         db.Users.AddRange(
             User(Lead, "Team Lead", "lead@company.com", Roles.TeamLead, "Engineering Team Lead", hash, now),
             User(John, "John Mathew", "john@company.com", Roles.TeamMember, "Software Engineer", hash, now),
@@ -61,6 +74,7 @@ public static class DbSeeder
             {
                 Id = pair.Value,
                 UserId = pair.Key,
+                DepartmentId = MachineSoftware,
                 Year = 2026,
                 Month = 10,
                 Status = SheetStatuses.Open,
@@ -235,15 +249,56 @@ public static class DbSeeder
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// A new company database has no accounts and the sample is off in Production, so nobody could sign in.
+    /// When there is no active Admin yet and Bootstrap:AdminEmail and Bootstrap:AdminPassword are set,
+    /// this creates that Admin once. Remove the password from the settings file after the first sign-in.
+    /// </summary>
+    public static async Task<string?> EnsureFirstAdminAsync(AppDbContext db, string? email, string? name, string? password, CancellationToken ct = default)
+    {
+        if (await db.Users.AnyAsync(x => x.Role == Roles.Admin && x.IsActive, ct)) return null;
+        email = email?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password)) return "No active Admin exists. Set Bootstrap:AdminEmail and Bootstrap:AdminPassword in the settings file and restart to create one.";
+        if (password.Length < 8) return "Bootstrap:AdminPassword must be at least 8 characters. No Admin was created.";
+
+        var existing = await db.Users.FirstOrDefaultAsync(x => x.Email == email, ct);
+        if (existing is not null)
+        {
+            existing.Role = Roles.Admin;
+            existing.DepartmentId = null;
+            existing.IsActive = true;
+            existing.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+        }
+        else
+        {
+            db.Users.Add(new User
+            {
+                Id = Guid.NewGuid(),
+                Name = string.IsNullOrWhiteSpace(name) ? "Administrator" : name.Trim(),
+                Email = email,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                Role = Roles.Admin,
+                JobTitle = "Administrator",
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        db.AuditLogs.Add(new AuditLog { Action = AuditActions.Created, EntityType = "User", UserName = "System", Details = $"Created the first Admin {email} from Bootstrap settings.", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync(ct);
+        return $"Created the first Admin account {email}. Sign in, then remove Bootstrap:AdminPassword from the settings file.";
+    }
+
     private static Guid SheetId(int n) => Guid.Parse($"40000000-0000-0000-0000-{n:D12}");
     private static Guid TaskId(int n) => Guid.Parse($"30000000-0000-0000-0000-{n:D12}");
 
     private static DateTime Stamp(DateOnly date, TimeOnly time)
         => DateTime.SpecifyKind(date.ToDateTime(time), DateTimeKind.Utc);
 
-    private static User User(Guid id, string name, string email, string role, string title, string hash, DateTime created) => new()
+    private static User User(Guid id, string name, string email, string role, string title, string hash, DateTime created, Guid? departmentId = null) => new()
     {
         Id = id,
+        DepartmentId = role is Roles.Admin or Roles.Ceo ? null : departmentId ?? MachineSoftware,
         Name = name,
         Email = email,
         PasswordHash = hash,
@@ -256,6 +311,7 @@ public static class DbSeeder
     private static Project Project(Guid id, string name, string code, string description, DateTime created) => new()
     {
         Id = id,
+        DepartmentId = MachineSoftware,
         Name = name,
         Code = code,
         Description = description,

@@ -91,7 +91,7 @@ public class ExportService : IExportService
         }
 
         var hours = workbook.AddWorksheet("Daily Hours");
-        WriteHeader(hours, 1, "Date", "Hours", "Minutes", "Submitted", "Weekend");
+        WriteHeader(hours, 1, "Date", "Hours", "Minutes", "Submitted", "Week off");
         var hourRow = 1;
         foreach (var point in report.DailyHours)
         {
@@ -300,7 +300,7 @@ public class ExportService : IExportService
                 if (report.IncludesDailyMetrics)
                 {
                     column.Item().PaddingTop(4).Text("KPI by employee").FontSize(13).SemiBold();
-                    column.Item().Text($"Counted through today. Weekends are excluded. Holiday and Leave are not expected working days. Utilization is logged hours against {report.ExpectedHoursPerDay:0} hours a day. A low-hour day has some time logged, but under 6 hours.").FontSize(8).FontColor("#6B675E");
+                    column.Item().Text($"Counted through today. Every day is expected except days marked Week off, Leave or Holiday, and dates on the Holiday Calendar. Utilization is logged hours against {report.ExpectedHoursPerDay:0} hours a day. A low-hour day has some time logged, but under 6 hours.").FontSize(8).FontColor("#6B675E");
                     column.Item().Table(KpiTable);
                 }
 
@@ -465,7 +465,7 @@ public class ExportService : IExportService
                         block.Item().Text(DayHeading(day)).SemiBold();
                         if (day.Entries.Count == 0)
                         {
-                            block.Item().Text(day.DayType ?? (WorkMetrics.IsWeekend(day.Date) ? "Weekend" : "No activities")).FontColor("#6B675E");
+                            block.Item().Text(day.DayType == DayTypes.WeekOff ? "Week off" : day.DayType ?? "No activities").FontColor("#6B675E");
                             return;
                         }
 

@@ -85,7 +85,7 @@ export function DailyPage() {
   async function mark(dayType: string | null) {
     try {
       await api("/api/daily-work/day-mark", { method: "POST", body: JSON.stringify({ workDate: date, dayType }) });
-      toast(dayType ? `Marked as ${dayType.toLowerCase()}.` : "Mark cleared.");
+      toast(dayType ? `Marked as ${label(dayType).toLowerCase()}.` : "Mark cleared.");
       await load();
     } catch (err) {
       toast(errorText(err), "error");
@@ -156,9 +156,11 @@ export function DailyPage() {
           <span className="text-sm font-semibold">Mark this date</span>
           <Button variant={day.dayType === "Holiday" ? "primary" : "ghost"} onClick={() => mark(day.dayType === "Holiday" ? null : "Holiday")}>Holiday</Button>
           <Button variant={day.dayType === "Leave" ? "primary" : "ghost"} onClick={() => mark(day.dayType === "Leave" ? null : "Leave")}>Leave</Button>
+          <Button variant={day.dayType === "WeekOff" ? "primary" : "ghost"} onClick={() => mark(day.dayType === "WeekOff" ? null : "WeekOff")}>Week off</Button>
+          <span className="text-xs text-muted">No day is off by default. Mark your own week off, or log and submit work on any day you work.</span>
         </div>
       ) : null}
-      {day.dayType ? <div className={`mb-4 rounded-2xl px-4 py-3 text-sm ${day.dayType === "Holiday" ? "bg-amber-50 text-amber-950" : "bg-sky-50 text-sky-950"}`}>This date is marked as {day.dayType.toLowerCase()}.</div> : null}
+      {day.dayType ? <div className={`mb-4 rounded-2xl px-4 py-3 text-sm ${day.dayType === "Holiday" ? "bg-amber-50 text-amber-950" : day.dayType === "WeekOff" ? "bg-stone-100 text-stone-800" : "bg-sky-50 text-sky-950"}`}>This date is marked as {label(day.dayType).toLowerCase()}. {day.dayType === "WeekOff" && day.canEdit ? "If you worked today, clear the mark and log your work." : ""}</div> : null}
       <div className="mb-4 space-y-4">
         <Panel title="Timeline"><DayTimeline entries={day.entries} dayType={day.dayType} onSelect={setSelected} /></Panel>
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">

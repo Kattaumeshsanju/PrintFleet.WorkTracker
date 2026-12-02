@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PrintFleet.WorkTracker.Api.DTOs;
@@ -87,6 +88,7 @@ public class TeamInvitationsController : ControllerBase
     public TeamInvitationsController(ITeamLeadService team) => _team = team;
 
     [AllowAnonymous]
+    [EnableRateLimiting("public-auth")]
     [HttpPost("accept")]
     public async Task<IActionResult> Accept(AcceptInvitationRequest request, CancellationToken ct)
     {

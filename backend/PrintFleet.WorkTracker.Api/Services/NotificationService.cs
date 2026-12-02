@@ -88,10 +88,13 @@ public class NotificationService : INotificationService
 
     private async Task AddMemberNotes(List<NotificationDto> notes, DateOnly today, Guid userId, CancellationToken ct)
     {
-        if (!WorkMetrics.IsWeekend(today))
+        var departmentId = await _db.Users.Where(x => x.Id == userId).Select(x => x.DepartmentId).FirstOrDefaultAsync(ct);
+        var workCalendar = await WorkCalendarSet.LoadAsync(_db, today, today.AddDays(1), ct);
+        if (workCalendar.IsWorkingDay(departmentId, today))
         {
             var covered = await _db.DailySubmissions.AnyAsync(
-                x => x.UserId == userId && x.WorkDate == today && (x.Status == SubmissionStatuses.Submitted || x.DayType != null), ct);
+                x => x.UserId == userId && x.WorkDate == today && (x.Status == SubmissionStatuses.Submitted || x.DayType != null), ct)
+                || (await DayMarks.FromAttendanceAsync(_db, [userId], today, today.AddDays(1), ct)).Count > 0;
             if (!covered)
             {
                 notes.Add(new NotificationDto
@@ -145,13 +148,15 @@ public class NotificationService : INotificationService
         var usersQuery = await _access.ScopeUsersAsync(_db.Users.AsNoTracking().Where(x => x.IsActive), null, ct);
         var users = await usersQuery.OrderBy(x => x.Name).ToListAsync(ct);
         var userIds = users.Select(x => x.Id).ToArray();
-        if (await _access.IsOrganizationViewerAsync(ct) && !WorkMetrics.IsWeekend(today))
+        var workCalendar = await WorkCalendarSet.LoadAsync(_db, today.AddDays(-32), today.AddDays(1), ct);
+        if (await _access.IsOrganizationViewerAsync(ct))
         {
             var submittedIds = await _db.DailySubmissions.AsNoTracking()
                 .Where(x => x.WorkDate == today && (x.Status == SubmissionStatuses.Submitted || x.DayType != null))
                 .Select(x => x.UserId)
                 .ToListAsync(ct);
-            foreach (var user in users.Where(x => !submittedIds.Contains(x.Id)).Take(7))
+            submittedIds.AddRange((await DayMarks.FromAttendanceAsync(_db, userIds, today, today.AddDays(1), ct)).Keys.Select(key => key.UserId));
+            foreach (var user in users.Where(x => !submittedIds.Contains(x.Id) && workCalendar.IsWorkingDay(x.DepartmentId, today)).Take(7))
             {
                 notes.Add(new NotificationDto
                 {
@@ -163,25 +168,28 @@ public class NotificationService : INotificationService
             }
         }
 
-        var previous = today.AddDays(-1);
-        while (WorkMetrics.IsWeekend(previous)) previous = previous.AddDays(-1);
         if (await _access.IsOrganizationViewerAsync(ct))
         {
-        var markedIds = await _db.DailySubmissions.AsNoTracking()
-            .Where(x => userIds.Contains(x.UserId) && x.WorkDate == previous && x.DayType != null)
-            .Select(x => x.UserId)
+        // Each person's previous working day: yesterday, or earlier if that was on the Holiday Calendar.
+        var previousByUser = users.ToDictionary(x => x.Id, x => workCalendar.PreviousWorkingDay(x.DepartmentId, today));
+        var earliest = previousByUser.Count == 0 ? today : previousByUser.Values.Min();
+        var markedRows = await _db.DailySubmissions.AsNoTracking()
+            .Where(x => userIds.Contains(x.UserId) && x.WorkDate >= earliest && x.WorkDate < today && x.DayType != null)
+            .Select(x => new { x.UserId, x.WorkDate })
             .ToListAsync(ct);
-        var marked = markedIds.ToHashSet();
+        var marked = markedRows.Select(x => (x.UserId, x.WorkDate)).ToHashSet();
+        marked.UnionWith((await DayMarks.FromAttendanceAsync(_db, userIds, earliest, today, ct)).Keys);
         var hours = await _db.DailyWorkEntries.AsNoTracking()
-            .Where(x => userIds.Contains(x.UserId) && x.WorkDate == previous)
-            .GroupBy(x => x.UserId)
-            .Select(g => new { g.Key, Minutes = g.Sum(x => x.DurationMinutes) })
-            .ToDictionaryAsync(x => x.Key, x => x.Minutes, ct);
+            .Where(x => userIds.Contains(x.UserId) && x.WorkDate >= earliest && x.WorkDate < today)
+            .GroupBy(x => new { x.UserId, x.WorkDate })
+            .Select(g => new { g.Key.UserId, g.Key.WorkDate, Minutes = g.Sum(x => x.DurationMinutes) })
+            .ToDictionaryAsync(x => (x.UserId, x.WorkDate), x => x.Minutes, ct);
 
         foreach (var user in users)
         {
-            if (marked.Contains(user.Id)) continue;
-            var minutes = hours.GetValueOrDefault(user.Id);
+            var previous = previousByUser[user.Id];
+            if (marked.Contains((user.Id, previous))) continue;
+            var minutes = hours.GetValueOrDefault((user.Id, previous));
             if (minutes == 0)
             {
                 notes.Add(new NotificationDto

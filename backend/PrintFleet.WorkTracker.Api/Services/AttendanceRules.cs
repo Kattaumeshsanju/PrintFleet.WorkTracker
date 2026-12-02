@@ -10,6 +10,12 @@ public static class AttendanceRules
 {
     public static WorkCalendarConfig Default { get; } = new(new HashSet<DayOfWeek> { DayOfWeek.Sunday }, AlternateSaturdayRules.SecondAndFourth);
 
+    /// <summary>
+    /// The calendar attendance uses: no department-wide weekly off. Only the Holiday Calendar is off for
+    /// everyone; each person's week off is their own mark (WeeklyOff in attendance, Week off on My Daily Work).
+    /// </summary>
+    public static WorkCalendarConfig NoWeeklyOffs { get; } = new(new HashSet<DayOfWeek>(), AlternateSaturdayRules.None);
+
     public static WorkCalendarConfig Parse(string? weeklyOffs, string? alternateSaturday)
     {
         var days = (weeklyOffs ?? "0")

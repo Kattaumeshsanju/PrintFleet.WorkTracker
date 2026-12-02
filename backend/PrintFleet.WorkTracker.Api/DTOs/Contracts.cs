@@ -384,6 +384,7 @@ public class CalendarDayDto
     public int Minutes { get; set; }
     public int EntryCount { get; set; }
     public bool Submitted { get; set; }
+    /// <summary>The person marked this day as their week off.</summary>
     public bool IsWeekend { get; set; }
     public bool Missing { get; set; }
     public bool LowHours { get; set; }

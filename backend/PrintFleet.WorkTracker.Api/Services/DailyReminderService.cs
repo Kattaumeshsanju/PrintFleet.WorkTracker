@@ -86,22 +86,10 @@ public class DailyReminderService : BackgroundService
         var attendanceByUser = attendance
             .GroupBy(x => x.UserId)
             .ToDictionary(g => g.Key, g => g.First().Status);
-        var calendars = (await db.DepartmentWorkCalendars.AsNoTracking().ToListAsync(ct))
-            .ToDictionary(x => x.DepartmentId, x => AttendanceRules.Parse(x.WeeklyOffs, x.AlternateSaturday));
-        var holidays = await db.CompanyHolidays.AsNoTracking()
-            .Where(x => x.HolidayDate == today)
-            .Select(x => x.DepartmentId)
-            .ToListAsync(ct);
-        var workingByDepartment = new Dictionary<Guid, bool>();
-        bool IsWorkingDay(Guid departmentId)
-        {
-            if (workingByDepartment.TryGetValue(departmentId, out var known)) return known;
-            var calendar = calendars.GetValueOrDefault(departmentId) ?? AttendanceRules.Default;
-            var holidayToday = holidays.Any(id => id is null || id == departmentId);
-            var working = AttendanceRules.IsWorkingDay(today, calendar, holidayToday ? new HashSet<DateOnly> { today } : []);
-            workingByDepartment[departmentId] = working;
-            return working;
-        }
+        // Every day is a working day unless it is on the Holiday Calendar. Weekly offs are personal:
+        // a Week off mark on My Daily Work or WeeklyOff in attendance skips the reminder for that person.
+        var workCalendar = await WorkCalendarSet.LoadAsync(db, today, today.AddDays(1), ct);
+        bool IsWorkingDay(Guid departmentId) => workCalendar.IsWorkingDay(departmentId, today);
 
         var selected = DailyReminderRules.Select(
             users.Select(x => new DailyReminderCandidate(x.Id, x.Email, x.Role, x.IsActive, x.DepartmentActive, x.DailyReminderEnabled, x.DepartmentId)),
@@ -260,7 +248,7 @@ public class DailyReminderService : BackgroundService
         }
 
         lines.Add("");
-        lines.Add("To assess your KPI, fill in every working day with no gaps. Add each activity on the daily timeline and submit the day. A missing day, or a day left unsubmitted, is counted against plan completion, utilization, and update compliance. If you are on leave or the office is closed, mark that date as Leave or Holiday instead of leaving it blank.");
+        lines.Add("To assess your KPI, fill in every working day with no gaps. Add each activity on the daily timeline and submit the day. A missing day, or a day left unsubmitted, is counted against plan completion, utilization, and update compliance. Every day counts unless you mark it: on your week off, on leave, or when the office is closed, mark that date as Week off, Leave or Holiday instead of leaving it blank.");
         lines.Add("");
         if (submitted)
             lines.Add("Today's timeline is already submitted.");
