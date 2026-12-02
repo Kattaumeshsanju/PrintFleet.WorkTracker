@@ -65,7 +65,9 @@ public static class DayTypes
 {
     public const string Holiday = "Holiday";
     public const string Leave = "Leave";
-    public static readonly string[] All = [Holiday, Leave];
+    /// <summary>The person's own weekly off. There is no department-wide weekly off.</summary>
+    public const string WeekOff = "WeekOff";
+    public static readonly string[] All = [Holiday, Leave, WeekOff];
 }
 
 public static class SubmissionStatuses

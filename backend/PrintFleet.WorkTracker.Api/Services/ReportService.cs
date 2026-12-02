@@ -43,7 +43,7 @@ public class ReportService : IReportService
         var calendar = await _daily.GetCalendarAsync(year, month, target, ct);
         var tasks = sheet?.Tasks ?? [];
         var counts = UserService.CountTasks(tasks);
-        var loggedDays = calendar.Days.Count(x => !x.IsWeekend && x.Minutes > 0);
+        var loggedDays = calendar.Days.Count(x => x.Minutes > 0);
         var actualHours = sheet?.ActualHours ?? 0;
 
         return new MonthlyReportDto
@@ -152,7 +152,8 @@ public class ReportService : IReportService
         var userIds = rowsSource.Select(x => x.User.Id).ToArray();
         var start = new DateOnly(year, month, 1);
         var end = start.AddMonths(1);
-        var weekdays = showDaily ? ElapsedWeekdays(year, month) : new List<DateOnly>();
+        var elapsed = showDaily ? ElapsedDays(year, month) : new List<DateOnly>();
+        var workCalendar = showDaily ? await WorkCalendarSet.LoadAsync(_db, start, end, ct) : WorkCalendarSet.NoHolidays;
         var loggedMinutes = userIds.Length == 0
             ? new Dictionary<Guid, int>()
             : await _db.DailyWorkEntries.AsNoTracking()
@@ -185,7 +186,7 @@ public class ReportService : IReportService
         {
             minutesByUser.TryGetValue(x.User.Id, out var minutes);
             marksByUser.TryGetValue(x.User.Id, out var marks);
-            var kpi = ScoreDays(weekdays, minutes, marks);
+            var kpi = ScoreDays(elapsed, minutes, marks, workCalendar, x.User.DepartmentId);
             var actualHours = WorkMetrics.Hours(loggedMinutes.GetValueOrDefault(x.User.Id));
             return new TeamReportRowDto
             {
@@ -259,7 +260,7 @@ public class ReportService : IReportService
     private const decimal ExpectedHoursPerDay = 8m;
     private const int LowHoursMinutes = 360;
 
-    private static List<DateOnly> ElapsedWeekdays(int year, int month)
+    private static List<DateOnly> ElapsedDays(int year, int month)
     {
         var start = new DateOnly(year, month, 1);
         var last = start.AddMonths(1).AddDays(-1);
@@ -267,14 +268,18 @@ public class ReportService : IReportService
         if (start > today) return [];
         if (today < last) last = today;
         var days = new List<DateOnly>();
-        for (var date = start; date <= last; date = date.AddDays(1))
-            if (!WorkMetrics.IsWeekend(date)) days.Add(date);
+        for (var date = start; date <= last; date = date.AddDays(1)) days.Add(date);
         return days;
     }
 
-    private readonly record struct DayScore(int Available, int Logged, int Submitted, int Missing, int Low, int Leave, int Holiday);
+    internal readonly record struct DayScore(int Available, int Logged, int Submitted, int Missing, int Low, int Leave, int Holiday);
 
-    private static DayScore ScoreDays(IReadOnlyList<DateOnly> weekdays, IReadOnlyDictionary<DateOnly, int>? minutes, IReadOnlyDictionary<DateOnly, DayMark>? marks)
+    /// <summary>
+    /// Scores the elapsed days of a month for one person. Every day is expected unless the person marked it
+    /// Week off, Leave or Holiday, or it is on the Holiday Calendar.
+    /// </summary>
+    internal static DayScore ScoreDays(IReadOnlyList<DateOnly> days, IReadOnlyDictionary<DateOnly, int>? minutes, IReadOnlyDictionary<DateOnly, DayMark>? marks,
+        WorkCalendarSet calendar, Guid? departmentId)
     {
         var available = 0;
         var logged = 0;
@@ -283,12 +288,14 @@ public class ReportService : IReportService
         var low = 0;
         var leave = 0;
         var holiday = 0;
-        foreach (var date in weekdays)
+        foreach (var date in days)
         {
             DayMark? mark = null;
             if (marks is not null && marks.TryGetValue(date, out var found)) mark = found;
-            if (mark?.DayType == DayTypes.Holiday) { holiday++; continue; }
-            if (mark?.DayType == DayTypes.Leave) { leave++; continue; }
+            var dayType = mark?.DayType ?? (calendar.IsHoliday(departmentId, date) ? DayTypes.Holiday : null);
+            if (dayType == DayTypes.WeekOff) continue;
+            if (dayType == DayTypes.Holiday) { holiday++; continue; }
+            if (dayType == DayTypes.Leave) { leave++; continue; }
             available++;
             var worked = minutes is not null && minutes.TryGetValue(date, out var value) ? value : 0;
             if (worked == 0) missing++;
@@ -302,7 +309,7 @@ public class ReportService : IReportService
         return new DayScore(available, logged, submitted, missing, low, leave, holiday);
     }
 
-    private sealed record DayMark(string Status, string? DayType);
+    internal sealed record DayMark(string Status, string? DayType);
 
     private static decimal Rate(decimal part, decimal whole)
         => whole == 0 ? 0 : Math.Round(part * 100m / whole, 1, MidpointRounding.AwayFromZero);

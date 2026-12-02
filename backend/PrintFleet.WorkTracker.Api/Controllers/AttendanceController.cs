@@ -53,13 +53,6 @@ public class AttendanceController : ControllerBase
         return NoContent();
     }
 
-    [HttpGet("calendars")]
-    public Task<IReadOnlyList<DepartmentCalendarDto>> Calendars(CancellationToken ct) => _attendance.CalendarsAsync(ct);
-
-    [HttpPut("calendars/{departmentId:guid}")]
-    public Task<DepartmentCalendarDto> SaveCalendar(Guid departmentId, SaveCalendarRequest request, CancellationToken ct)
-        => _attendance.SaveCalendarAsync(departmentId, request, ct);
-
     [HttpGet("reports")]
     public Task<AttendanceReportDto> Report([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
         => _attendance.ReportAsync(year == 0 ? DateTime.Today.Year : year, month == 0 ? DateTime.Today.Month : month, ct);

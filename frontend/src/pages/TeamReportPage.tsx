@@ -61,7 +61,7 @@ export function TeamReportPage() {
         </div>
       )}
       {report.includesDailyMetrics ? <Panel title="KPI by employee">
-        <p className="mb-3 text-sm text-muted">Counted through today. Weekends are excluded. Holiday and Leave are not expected working days. Utilization is logged hours against {report.expectedHoursPerDay} hours a day. A low-hour day has some time logged, but under 6 hours.</p>
+        <p className="mb-3 text-sm text-muted">Counted through today. Every day is expected except days marked Week off, Leave or Holiday, and dates on the Holiday Calendar. Utilization is logged hours against {report.expectedHoursPerDay} hours a day. A low-hour day has some time logged, but under 6 hours.</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="text-xs tracking-wide text-muted uppercase"><tr>{["Employee", "Plan", "Attainment", "Utilization", "Updates", "Logged", "Missing", "Low", "Leave", "Holiday"].map((heading) => <th key={heading} className="py-2 pr-3">{heading}</th>)}</tr></thead>

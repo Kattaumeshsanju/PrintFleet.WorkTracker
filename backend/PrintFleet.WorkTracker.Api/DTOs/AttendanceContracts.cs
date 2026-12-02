@@ -111,20 +111,6 @@ public class SaveHolidayRequest
     public Guid? DepartmentId { get; set; }
 }
 
-public class DepartmentCalendarDto
-{
-    public Guid DepartmentId { get; set; }
-    public string DepartmentName { get; set; } = "";
-    public List<int> WeeklyOffs { get; set; } = [];
-    public string AlternateSaturday { get; set; } = "";
-}
-
-public class SaveCalendarRequest
-{
-    public List<int> WeeklyOffs { get; set; } = [];
-    public string AlternateSaturday { get; set; } = "";
-}
-
 public class AttendanceReportDto
 {
     public int Year { get; set; }

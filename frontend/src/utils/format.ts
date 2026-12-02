@@ -27,12 +27,9 @@ const LABELS: Record<string, string> = {
   Both: "Email and in-app",
   CompOff: "Compensatory Off",
   OD: "Outstation Duty",
-  WeeklyOff: "Weekly Off",
+  WeeklyOff: "Week Off",
+  WeekOff: "Week off",
   NotMarked: "Not Marked",
-  SecondAndFourth: "2nd and 4th Saturday off",
-  FirstAndThird: "1st and 3rd Saturday off",
-  AllOff: "Every Saturday off",
-  None: "No extra Saturday off",
 };
 
 export function goalCompletion(percent: number, counted: number) {

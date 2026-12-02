@@ -116,7 +116,7 @@ public class DashboardService : IDashboardService
         {
             Date = day,
             MemberCount = users.Count,
-            UpdatedToday = members.Count(x => x.UpdateStatus is SubmissionStatuses.Submitted or DayTypes.Holiday or DayTypes.Leave),
+            UpdatedToday = members.Count(x => x.UpdateStatus is SubmissionStatuses.Submitted or DayTypes.Holiday or DayTypes.Leave or DayTypes.WeekOff),
             TotalMinutesToday = members.Sum(x => x.TotalMinutes),
             OpenTasks = Count(TaskStatuses.Planned) + Count(TaskStatuses.InProgress),
             CompletedThisMonth = Count(TaskStatuses.Completed),

@@ -14,7 +14,8 @@ public static class DayMarks
     public static string? FromAttendance(string? attendanceStatus) => attendanceStatus switch
     {
         AttendanceStatuses.Leave or AttendanceStatuses.CompOff or AttendanceStatuses.Absent => DayTypes.Leave,
-        AttendanceStatuses.Holiday or AttendanceStatuses.WeeklyOff => DayTypes.Holiday,
+        AttendanceStatuses.Holiday => DayTypes.Holiday,
+        AttendanceStatuses.WeeklyOff => DayTypes.WeekOff,
         _ => null
     };
 

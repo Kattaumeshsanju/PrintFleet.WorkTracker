@@ -11,7 +11,7 @@ public class DayMarksTests
     [InlineData(AttendanceStatuses.CompOff, DayTypes.Leave)]
     [InlineData(AttendanceStatuses.Absent, DayTypes.Leave)]
     [InlineData(AttendanceStatuses.Holiday, DayTypes.Holiday)]
-    [InlineData(AttendanceStatuses.WeeklyOff, DayTypes.Holiday)]
+    [InlineData(AttendanceStatuses.WeeklyOff, DayTypes.WeekOff)]
     [InlineData(AttendanceStatuses.Present, null)]
     [InlineData(AttendanceStatuses.Od, null)]
     [InlineData(null, null)]
