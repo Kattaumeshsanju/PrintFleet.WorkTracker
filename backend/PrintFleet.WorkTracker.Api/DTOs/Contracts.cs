@@ -15,6 +15,18 @@ public class LoginResponse
     public UserDto User { get; set; } = null!;
 }
 
+public class MicrosoftLoginRequest
+{
+    public string IdToken { get; set; } = "";
+}
+
+public class MicrosoftLoginConfigDto
+{
+    public bool Enabled { get; set; }
+    public string TenantId { get; set; } = "";
+    public string ClientId { get; set; } = "";
+}
+
 public class ChangePasswordRequest
 {
     public string CurrentPassword { get; set; } = "";

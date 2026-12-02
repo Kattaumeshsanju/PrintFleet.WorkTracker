@@ -104,7 +104,10 @@ public static class AttendanceRules
     }
 
     public static bool RegisterIsLocked(string status, bool actorIsAdmin)
-        => status == AttendanceRegisterStatuses.Approved || (status == AttendanceRegisterStatuses.Submitted && !actorIsAdmin);
+    {
+        _ = actorIsAdmin;
+        return status == AttendanceRegisterStatuses.Approved;
+    }
 
     public static bool CanEdit(string role) => role is Roles.Admin or Roles.TeamLead;
 

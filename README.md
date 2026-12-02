@@ -110,3 +110,6 @@ Set these outside source control for anything other than the local sample:
 - `Jwt__Issuer`, `Jwt__Audience`
 - `Cors__Origins__0`
 - `Seed__Enabled` if a non-Development environment should load the sample
+- `MicrosoftLogin__Enabled`, `MicrosoftLogin__TenantId`, and `MicrosoftLogin__ClientId` for Sign in with Microsoft
+
+Sign in with Microsoft matches the person’s company email to an existing WorkTracker account. It does not create accounts and it does not use a client secret. In Microsoft Entra, register a single-tenant app, add a Single-page application platform, and set the redirect URI to the site login page (`http://192.168.3.135:5174/login` in development, and `https://<your-host>/login` in production). Then set the three `MicrosoftLogin` values above and restart the API. The login page shows **Sign in with Microsoft** under the password form. Password sign-in stays available.

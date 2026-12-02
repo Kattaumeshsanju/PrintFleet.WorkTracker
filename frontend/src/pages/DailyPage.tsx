@@ -20,7 +20,6 @@ export function DailyPage() {
   const [sheet, setSheet] = useState<MonthlySheet | null>(null);
   const [calendar, setCalendar] = useState<CalendarMonth | null>(null);
   const [people, setPeople] = useState<User[]>([]);
-  const [tab, setTab] = useState<"timeline" | "table">("timeline");
   const [editing, setEditing] = useState<DailyEntry | null>(null);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<DailyEntry | null>(null);
@@ -128,9 +127,14 @@ export function DailyPage() {
             const owner = reviewer && userId ? `&userId=${userId}` : "";
             downloadFile(`/api/reports/daily/month-export?year=${year}&month=${Number(monthNumber)}${owner}`, `${day.userName}-${year}-${monthNumber}-timeline.pdf`).catch((err) => toast(errorText(err), "error"));
           }}>Month PDF</Button>
-          {day.canEdit ? <Button onClick={() => { setEditing(null); setOpen(true); }}>+ Add Work Entry</Button> : null}
         </>
       } />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {day.canEdit ? <Button onClick={() => { setEditing(null); setOpen(true); }}>+ Add Work Entry</Button> : null}
+        {day.canEdit ? <Button variant="secondary" onClick={submit} disabled={day.entries.length === 0}>Submit Daily Update</Button> : null}
+        {admin && day.submissionStatus === "Submitted" ? <Button variant="ghost" onClick={reopen}>Reopen update</Button> : null}
+        {day.submissionStatus === "Submitted" ? <span className="self-center text-sm text-pine">Submitted ✓ {day.submittedAt ? new Date(day.submittedAt).toLocaleString() : ""}</span> : <span className="self-center text-sm text-muted">{label(day.submissionStatus)}</span>}
+      </div>
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="text-sm font-semibold">Date
           <input className="mt-1 block rounded-xl border border-line bg-white px-3 py-2" type="date" value={date} onChange={(event) => changeDate(event.target.value)} />
@@ -147,25 +151,6 @@ export function DailyPage() {
         {day.monthLocked ? <Badge value="Locked" /> : null}
         <div className="ml-auto font-display text-xl font-semibold">Daily total: {formatMinutes(day.totalMinutes)}</div>
       </div>
-      <div className="mb-4">
-        <Panel
-          title={`Submitted dates · ${calendar?.userName ?? day.userName}`}
-          action={
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <button type="button" className="rounded-lg border border-line px-2 py-1" onClick={() => shiftCalendar(-1)} aria-label="Previous month">←</button>
-              <span>{monthLabel(calendar?.year ?? parseMonth(calendarMonth).year, calendar?.month ?? parseMonth(calendarMonth).month)}</span>
-              <button type="button" className="rounded-lg border border-line px-2 py-1" onClick={() => shiftCalendar(1)} aria-label="Next month">→</button>
-            </div>
-          }
-        >
-          {calendar ? <MonthCalendar days={calendar.days} userName={calendar.userName} selected={date} onPick={changeDate} /> : <Loading />}
-        </Panel>
-      </div>
-      <div className="mb-4 flex gap-2">
-        {(["timeline", "table"] as const).map((item) => (
-          <button key={item} className={`rounded-full px-4 py-1.5 text-sm font-semibold capitalize ${tab === item ? "bg-ink text-white" : "bg-card ring-1 ring-line"}`} onClick={() => setTab(item)}>{item}</button>
-        ))}
-      </div>
       {day.canEdit ? (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">Mark this date</span>
@@ -174,8 +159,8 @@ export function DailyPage() {
         </div>
       ) : null}
       {day.dayType ? <div className={`mb-4 rounded-2xl px-4 py-3 text-sm ${day.dayType === "Holiday" ? "bg-amber-50 text-amber-950" : "bg-sky-50 text-sky-950"}`}>This date is marked as {day.dayType.toLowerCase()}.</div> : null}
-      {tab === "timeline" ? <Panel><DayTimeline entries={day.entries} dayType={day.dayType} onSelect={setSelected} /></Panel> : null}
-      {tab === "table" ? (
+      <div className="mb-4 space-y-4">
+        <Panel title="Timeline"><DayTimeline entries={day.entries} dayType={day.dayType} onSelect={setSelected} /></Panel>
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">
           <table className="w-full min-w-[860px] text-left text-sm">
             <thead className="bg-slate-50 text-xs tracking-wide text-muted uppercase"><tr>{["Start", "End", "Duration", "Monthly task", "Activity", "Status", "Remarks", ""].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr></thead>
@@ -195,32 +180,42 @@ export function DailyPage() {
             </tbody>
           </table>
         </div>
-      ) : null}
-
-      {selected ? (
-        <Panel title="Activity">
-          <div className="grid gap-2 text-sm sm:grid-cols-2">
-            <div><span className="text-muted">Task</span><div className="font-semibold">{selected.monthlyTaskTitle}</div></div>
-            <div><span className="text-muted">Project</span><div>{selected.projectName ?? "—"}</div></div>
-            <div><span className="text-muted">Time</span><div className="font-mono">{selected.startTime}–{selected.endTime} · {formatMinutes(selected.durationMinutes)}</div></div>
-            <div><span className="text-muted">Status</span><div><Badge value={selected.status} /></div></div>
-            <div className="sm:col-span-2"><span className="text-muted">Description</span><div>{selected.description}</div></div>
-            <div className="sm:col-span-2"><span className="text-muted">Remarks</span><div>{selected.remarks || "—"}</div></div>
-          </div>
-          {day.canEdit ? (
-            <div className="mt-3 flex gap-2">
-              <Button variant="ghost" onClick={() => { setEditing(selected); setOpen(true); }}>Edit</Button>
-              <Button variant="danger" onClick={() => remove(selected)}>Delete</Button>
-            </div>
-          ) : null}
-        </Panel>
-      ) : null}
-
-      <div className="mt-4 flex gap-2">
-        {day.canEdit ? <Button variant="secondary" onClick={submit} disabled={day.entries.length === 0}>Submit Daily Update</Button> : null}
-        {admin && day.submissionStatus === "Submitted" ? <Button variant="ghost" onClick={reopen}>Reopen update</Button> : null}
-        {day.submissionStatus === "Submitted" ? <span className="self-center text-sm text-pine">Submitted ✓ {day.submittedAt ? new Date(day.submittedAt).toLocaleString() : ""}</span> : <span className="self-center text-sm text-muted">{label(day.submissionStatus)}</span>}
       </div>
+      {selected ? (
+        <div className="mb-4">
+          <Panel title="Activity">
+            <div className="grid gap-2 text-sm sm:grid-cols-2">
+              <div><span className="text-muted">Task</span><div className="font-semibold">{selected.monthlyTaskTitle}</div></div>
+              <div><span className="text-muted">Project</span><div>{selected.projectName ?? "—"}</div></div>
+              <div><span className="text-muted">Time</span><div className="font-mono">{selected.startTime}–{selected.endTime} · {formatMinutes(selected.durationMinutes)}</div></div>
+              <div><span className="text-muted">Status</span><div><Badge value={selected.status} /></div></div>
+              <div className="sm:col-span-2"><span className="text-muted">Description</span><div>{selected.description}</div></div>
+              <div className="sm:col-span-2"><span className="text-muted">Remarks</span><div>{selected.remarks || "—"}</div></div>
+            </div>
+            {day.canEdit ? (
+              <div className="mt-3 flex gap-2">
+                <Button variant="ghost" onClick={() => { setEditing(selected); setOpen(true); }}>Edit</Button>
+                <Button variant="danger" onClick={() => remove(selected)}>Delete</Button>
+              </div>
+            ) : null}
+          </Panel>
+        </div>
+      ) : null}
+      <div className="mb-4">
+        <Panel
+          title={`Submitted dates · ${calendar?.userName ?? day.userName}`}
+          action={
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <button type="button" className="rounded-lg border border-line px-2 py-1" onClick={() => shiftCalendar(-1)} aria-label="Previous month">←</button>
+              <span>{monthLabel(calendar?.year ?? parseMonth(calendarMonth).year, calendar?.month ?? parseMonth(calendarMonth).month)}</span>
+              <button type="button" className="rounded-lg border border-line px-2 py-1" onClick={() => shiftCalendar(1)} aria-label="Next month">→</button>
+            </div>
+          }
+        >
+          {calendar ? <MonthCalendar days={calendar.days} userName={calendar.userName} selected={date} onPick={changeDate} /> : <Loading />}
+        </Panel>
+      </div>
+
       <WorkEntryModal open={open} date={date} tasks={sheet?.tasks ?? []} entries={day.entries} editing={editing} onClose={() => setOpen(false)} onSaved={() => { load().catch((err) => toast(errorText(err), "error")); }} />
     </div>
   );

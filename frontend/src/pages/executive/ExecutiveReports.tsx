@@ -36,7 +36,10 @@ export function ExecutiveReports() {
 
   const { year, month } = parseMonth(period.month);
   const department = period.departmentId ? `&departmentId=${period.departmentId}` : "";
-  const exportPath = `/api/reports/team/export?year=${year}&month=${month}&includeSelf=false&organization=true${department}&format=xlsx`;
+  function exportReport(format: "pdf" | "xlsx") {
+    const extension = format === "pdf" ? "pdf" : "xlsx";
+    downloadFile(`/api/reports/team/export?year=${year}&month=${month}&includeSelf=false&organization=true${department}&format=${format}`, `organization-${period.month}.${extension}`).catch((err) => setReportError(errorText(err)));
+  }
 
   return (
     <Shell
@@ -50,7 +53,8 @@ export function ExecutiveReports() {
             {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
           </select>
           <input className={selectClass} type="month" value={period.month} onChange={(event) => period.setFilter("month", event.target.value)} aria-label="Reporting month" />
-          <Button type="button" variant="ghost" onClick={() => downloadFile(exportPath, `organization-${period.month}.xlsx`).catch((err) => setReportError(errorText(err)))}>Excel</Button>
+          <Button type="button" variant="ghost" onClick={() => exportReport("xlsx")}>Excel</Button>
+          <Button type="button" variant="ghost" onClick={() => exportReport("pdf")}>PDF</Button>
         </div>
       }
     >

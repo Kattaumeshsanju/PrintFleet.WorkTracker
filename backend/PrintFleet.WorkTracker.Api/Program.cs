@@ -53,6 +53,7 @@ builder.Services.AddScoped<IValidator<SaveDepartmentRequest>, SaveDepartmentRequ
 builder.Services.AddScoped<IValidator<AssignDepartmentMemberRequest>, AssignDepartmentMemberRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveDepartmentTeamRequest>, SaveDepartmentTeamRequestValidator>();
 builder.Services.AddScoped<IValidator<LoginRequest>, LoginRequestValidator>();
+builder.Services.AddScoped<IValidator<MicrosoftLoginRequest>, MicrosoftLoginRequestValidator>();
 builder.Services.AddScoped<IValidator<ChangePasswordRequest>, ChangePasswordRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveUserRequest>, SaveUserRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveProjectRequest>, SaveProjectRequestValidator>();
@@ -80,6 +81,9 @@ builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<IDepartmentAccess, DepartmentAccess>();
 builder.Services.AddScoped<IDepartmentService, DepartmentService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.Configure<MicrosoftLoginOptions>(builder.Configuration.GetSection("MicrosoftLogin"));
+builder.Services.AddSingleton<IMicrosoftIdTokenValidator, MicrosoftIdTokenValidator>();
+builder.Services.AddScoped<IMicrosoftLoginService, MicrosoftLoginService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<IDepartmentPlanService, DepartmentPlanService>();
 builder.Services.AddScoped<IOrganizationService, OrganizationService>();
@@ -124,6 +128,11 @@ else if (mailOptions.CanSend)
     app.Logger.LogWarning("Outlook Graph is not configured ({Readiness}). Plan reminders will use SMTP. The API will keep running.", graphMailbox.Readiness);
 else
     app.Logger.LogWarning("Outlook Graph is not configured ({Readiness}) and SMTP is not ready. Set Email:Graph or Email host, username, password, and FromAddress. The API will keep running.", graphMailbox.Readiness);
+var microsoftLogin = app.Services.GetRequiredService<IOptions<MicrosoftLoginOptions>>().Value;
+if (MicrosoftLoginRules.IsReady(microsoftLogin))
+    app.Logger.LogInformation("Sign in with Microsoft is enabled.");
+else if (microsoftLogin.Enabled)
+    app.Logger.LogWarning("Sign in with Microsoft is turned on, but TenantId or ClientId is missing. The button will explain that until both are set.");
 app.UseMiddleware<ExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.UseCors("frontend");

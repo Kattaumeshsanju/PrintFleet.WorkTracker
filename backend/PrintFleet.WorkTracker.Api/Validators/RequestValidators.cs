@@ -13,6 +13,14 @@ public class LoginRequestValidator : AbstractValidator<LoginRequest>
     }
 }
 
+public class MicrosoftLoginRequestValidator : AbstractValidator<MicrosoftLoginRequest>
+{
+    public MicrosoftLoginRequestValidator()
+    {
+        RuleFor(x => x.IdToken).NotEmpty().MaximumLength(20_000);
+    }
+}
+
 public class ChangePasswordRequestValidator : AbstractValidator<ChangePasswordRequest>
 {
     public ChangePasswordRequestValidator()

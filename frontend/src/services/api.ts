@@ -22,7 +22,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(`${base}${path}`, { ...options, headers });
-  if (response.status === 401 && !path.startsWith("/api/auth/login")) {
+  if (response.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/microsoft") {
     localStorage.removeItem("wt_token");
     if (!window.location.pathname.startsWith("/login")) window.location.assign("/login");
   }

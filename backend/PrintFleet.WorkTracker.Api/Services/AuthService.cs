@@ -9,6 +9,7 @@ namespace PrintFleet.WorkTracker.Api.Services;
 public interface IAuthService
 {
     Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct);
+    Task<LoginResponse> CreateSessionAsync(User user, CancellationToken ct);
     Task<UserDto> MeAsync(CancellationToken ct);
     Task ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct);
 }
@@ -40,8 +41,13 @@ public class AuthService : IAuthService
             throw new AppException("Email or password is incorrect.", StatusCodes.Status401Unauthorized);
         }
 
-        var (token, expires) = _tokens.CreateToken(user);
         _logger.LogInformation("User {Email} signed in", user.Email);
+        return await CreateSessionAsync(user, ct);
+    }
+
+    public async Task<LoginResponse> CreateSessionAsync(User user, CancellationToken ct)
+    {
+        var (token, expires) = _tokens.CreateToken(user);
         return new LoginResponse { Token = token, ExpiresAt = expires, User = await WithAccessAsync(user, ct) };
     }
 
