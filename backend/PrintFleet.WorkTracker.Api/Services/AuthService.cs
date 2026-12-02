@@ -21,25 +21,37 @@ public class AuthService : IAuthService
     private readonly ICurrentUser _current;
     private readonly IAuditService _audit;
     private readonly ILogger<AuthService> _logger;
+    private readonly LoginThrottle _throttle;
 
-    public AuthService(AppDbContext db, IJwtTokenService tokens, ICurrentUser current, IAuditService audit, ILogger<AuthService> logger)
+    public AuthService(AppDbContext db, IJwtTokenService tokens, ICurrentUser current, IAuditService audit, ILogger<AuthService> logger, LoginThrottle throttle)
     {
         _db = db;
         _tokens = tokens;
         _current = current;
         _audit = audit;
         _logger = logger;
+        _throttle = throttle;
     }
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct)
     {
         var email = request.Email.Trim().ToLowerInvariant();
+        if (_throttle.LockedFor(email) is { } wait)
+        {
+            _logger.LogWarning("Sign-in paused for {Email} after repeated failures", email);
+            var minutes = Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes));
+            throw new AppException($"Too many wrong passwords. Try again in {minutes} minute{(minutes == 1 ? "" : "s")}.", StatusCodes.Status429TooManyRequests);
+        }
+
         var user = await _db.Users.Include(x => x.Department).FirstOrDefaultAsync(x => x.Email == email, ct);
         if (user is null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
+            _throttle.Failed(email);
             _logger.LogWarning("Failed login for {Email}", email);
             throw new AppException("Email or password is incorrect.", StatusCodes.Status401Unauthorized);
         }
+
+        _throttle.Succeeded(email);
 
         _logger.LogInformation("User {Email} signed in", user.Email);
         return await CreateSessionAsync(user, ct);

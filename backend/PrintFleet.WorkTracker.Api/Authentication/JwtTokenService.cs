@@ -14,10 +14,12 @@ public interface IJwtTokenService
 public class JwtTokenService : IJwtTokenService
 {
     private readonly IConfiguration _configuration;
+    private readonly JwtSigningKey _key;
 
-    public JwtTokenService(IConfiguration configuration)
+    public JwtTokenService(IConfiguration configuration, JwtSigningKey key)
     {
         _configuration = configuration;
+        _key = key;
     }
 
     public (string Token, DateTime ExpiresAt) CreateToken(User user)
@@ -34,8 +36,7 @@ public class JwtTokenService : IJwtTokenService
             new("jobTitle", user.JobTitle ?? "")
         };
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
-        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var credentials = new SigningCredentials(_key.SecurityKey, SecurityAlgorithms.HmacSha256);
         var token = new JwtSecurityToken(
             issuer: _configuration["Jwt:Issuer"],
             audience: _configuration["Jwt:Audience"],

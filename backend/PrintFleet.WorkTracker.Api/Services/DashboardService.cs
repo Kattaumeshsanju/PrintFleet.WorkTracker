@@ -76,6 +76,12 @@ public class DashboardService : IDashboardService
                 .Where(x => x.WorkDate == day && userIds.Contains(x.UserId))
                 .ToDictionaryAsync(x => x.UserId, x => x.DayType ?? x.Status, ct)
             : new Dictionary<Guid, string>();
+        if (showDaily)
+        {
+            foreach (var ((userId, _), type) in await DayMarks.FromAttendanceAsync(_db, userIds, day, day.AddDays(1), ct))
+                if (!submissions.TryGetValue(userId, out var status) || status != SubmissionStatuses.Submitted)
+                    submissions[userId] = type;
+        }
 
         var counts = await _db.MonthlyTasks.AsNoTracking()
             .Where(x => x.Sheet.Year == day.Year && x.Sheet.Month == day.Month && userIds.Contains(x.Sheet.UserId))

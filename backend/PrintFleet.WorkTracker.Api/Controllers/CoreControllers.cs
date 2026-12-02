@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PrintFleet.WorkTracker.Api.DTOs;
@@ -20,6 +21,7 @@ public class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("public-auth")]
     [HttpPost("login")]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken ct)
         => Ok(await _auth.LoginAsync(request, ct));
@@ -30,6 +32,7 @@ public class AuthController : ControllerBase
         => Ok(_microsoft.PublicConfig());
 
     [AllowAnonymous]
+    [EnableRateLimiting("public-auth")]
     [HttpPost("microsoft")]
     public async Task<ActionResult<LoginResponse>> Microsoft(MicrosoftLoginRequest request, CancellationToken ct)
         => Ok(await _microsoft.LoginAsync(request.IdToken, ct));

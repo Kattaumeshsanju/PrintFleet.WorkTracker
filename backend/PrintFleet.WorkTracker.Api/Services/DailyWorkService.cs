@@ -90,6 +90,7 @@ public class DailyWorkService : IDailyWorkService
             .FirstOrDefaultAsync(x => x.UserId == target && x.WorkDate == date, ct);
         var locked = await IsMonthLocked(target, date, ct);
         var submitted = submission?.Status == SubmissionStatuses.Submitted;
+        var away = await DayMarks.FromAttendanceAsync(_db, [target], date, date.AddDays(1), ct);
 
         return new DayViewDto
         {
@@ -102,7 +103,7 @@ public class DailyWorkService : IDailyWorkService
             SubmittedAt = submission?.SubmittedAt,
             MonthLocked = locked,
             CanEdit = target == _current.UserId && !locked && !submitted,
-            DayType = submission?.DayType,
+            DayType = submission?.DayType ?? away.GetValueOrDefault((target, date)),
             Entries = entries.Select(MapEntry).ToList()
         };
     }
@@ -290,6 +291,8 @@ public class DailyWorkService : IDailyWorkService
         var marks = await _db.DailySubmissions.AsNoTracking()
             .Where(x => x.UserId == target && x.WorkDate >= start && x.WorkDate < end && x.DayType != null)
             .ToDictionaryAsync(x => x.WorkDate, x => x.DayType!, ct);
+        foreach (var ((_, date), type) in await DayMarks.FromAttendanceAsync(_db, [target], start, end, ct))
+            marks.TryAdd(date, type);
         var today = DateOnly.FromDateTime(DateTime.Today);
 
         var days = new List<CalendarDayDto>();
@@ -334,6 +337,7 @@ public class DailyWorkService : IDailyWorkService
             .ToListAsync(ct);
         var byDate = entries.GroupBy(x => x.WorkDate).ToDictionary(g => g.Key, g => g.ToList());
         var bySubmission = submissions.ToDictionary(x => x.WorkDate);
+        var away = await DayMarks.FromAttendanceAsync(_db, [target], start, end, ct);
 
         var days = new List<DayViewDto>();
         for (var date = start; date < end; date = date.AddDays(1))
@@ -350,7 +354,7 @@ public class DailyWorkService : IDailyWorkService
                 TotalMinutes = dayEntries.Sum(x => x.DurationMinutes),
                 SubmissionStatus = submission?.Status ?? SubmissionStatuses.Pending,
                 SubmittedAt = submission?.SubmittedAt,
-                DayType = submission?.DayType,
+                DayType = submission?.DayType ?? away.GetValueOrDefault((target, date)),
                 Entries = dayEntries.Select(MapEntry).ToList()
             });
         }

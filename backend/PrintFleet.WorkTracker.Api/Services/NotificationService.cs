@@ -91,7 +91,8 @@ public class NotificationService : INotificationService
         if (!WorkMetrics.IsWeekend(today))
         {
             var covered = await _db.DailySubmissions.AnyAsync(
-                x => x.UserId == userId && x.WorkDate == today && (x.Status == SubmissionStatuses.Submitted || x.DayType != null), ct);
+                x => x.UserId == userId && x.WorkDate == today && (x.Status == SubmissionStatuses.Submitted || x.DayType != null), ct)
+                || (await DayMarks.FromAttendanceAsync(_db, [userId], today, today.AddDays(1), ct)).Count > 0;
             if (!covered)
             {
                 notes.Add(new NotificationDto
@@ -151,6 +152,7 @@ public class NotificationService : INotificationService
                 .Where(x => x.WorkDate == today && (x.Status == SubmissionStatuses.Submitted || x.DayType != null))
                 .Select(x => x.UserId)
                 .ToListAsync(ct);
+            submittedIds.AddRange((await DayMarks.FromAttendanceAsync(_db, userIds, today, today.AddDays(1), ct)).Keys.Select(key => key.UserId));
             foreach (var user in users.Where(x => !submittedIds.Contains(x.Id)).Take(7))
             {
                 notes.Add(new NotificationDto
@@ -172,6 +174,7 @@ public class NotificationService : INotificationService
             .Select(x => x.UserId)
             .ToListAsync(ct);
         var marked = markedIds.ToHashSet();
+        marked.UnionWith((await DayMarks.FromAttendanceAsync(_db, userIds, previous, previous.AddDays(1), ct)).Keys.Select(key => key.UserId));
         var hours = await _db.DailyWorkEntries.AsNoTracking()
             .Where(x => userIds.Contains(x.UserId) && x.WorkDate == previous)
             .GroupBy(x => x.UserId)

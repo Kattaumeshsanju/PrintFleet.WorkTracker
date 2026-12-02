@@ -170,13 +170,22 @@ public class ReportService : IReportService
             .Select(x => new { x.UserId, x.WorkDate, x.Status, x.DayType })
             .ToListAsync(ct) : [];
         var minutesByUser = daily.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.ToDictionary(x => x.WorkDate, x => x.Minutes));
-        var marksByUser = submissions.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.ToDictionary(x => x.WorkDate));
+        var marksByUser = submissions.GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.WorkDate, x => new DayMark(x.Status, x.DayType)));
+        var away = showDaily ? await DayMarks.FromAttendanceAsync(_db, userIds, start, end, ct) : [];
+        foreach (var ((userId, date), type) in away)
+        {
+            if (!marksByUser.TryGetValue(userId, out var userMarks)) marksByUser[userId] = userMarks = [];
+            userMarks[date] = userMarks.TryGetValue(date, out var found)
+                ? found with { DayType = found.DayType ?? type }
+                : new DayMark(SubmissionStatuses.Pending, type);
+        }
 
         var rows = rowsSource.Select(x =>
         {
             minutesByUser.TryGetValue(x.User.Id, out var minutes);
             marksByUser.TryGetValue(x.User.Id, out var marks);
-            var kpi = ScoreDays(weekdays, minutes, marks?.ToDictionary(pair => pair.Key, pair => new DayMark(pair.Value.Status, pair.Value.DayType)));
+            var kpi = ScoreDays(weekdays, minutes, marks);
             var actualHours = WorkMetrics.Hours(loggedMinutes.GetValueOrDefault(x.User.Id));
             return new TeamReportRowDto
             {

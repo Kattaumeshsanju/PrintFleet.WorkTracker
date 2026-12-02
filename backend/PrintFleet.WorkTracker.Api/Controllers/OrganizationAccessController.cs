@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PrintFleet.WorkTracker.Api.DTOs;
@@ -45,6 +46,7 @@ public class OrganizationAccessController : ControllerBase
 
 [ApiController]
 [AllowAnonymous]
+[EnableRateLimiting("public-auth")]
 [Route("api/ceo-invitations")]
 public class CeoInvitationsController : ControllerBase
 {

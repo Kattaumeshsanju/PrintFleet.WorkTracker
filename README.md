@@ -37,12 +37,21 @@ npm run dev
 
 The API applies EF Core migrations on startup. In Development, the October 2026 sample is loaded only when the database has no users yet. An existing company database is left as it is.
 
+No sign-in key is committed. In Development without `Jwt:Key`, the API makes a temporary one at start-up (everyone is signed out when it restarts). To keep sessions across restarts, put a key of at least 32 characters in `appsettings.Development.local.json`, which is gitignored:
+
+```json
+{ "Jwt": { "Key": "<at least 32 random characters>" } }
+```
+
+`GET /api/health` answers `{"status":"ok"}` when the API can reach the database.
+
 ## Development logins
 
 Password for every sample account: `WorkTracker@2026`
 
 | Name | Email | Role |
 | --- | --- | --- |
+| Admin | admin@company.com | Admin |
 | Team Lead | lead@company.com | TeamLead |
 | John Mathew | john@company.com | TeamMember |
 | David Kumar | david@company.com | TeamMember |
@@ -88,9 +97,11 @@ dotnet tool run dotnet-ef database update --project backend/PrintFleet.WorkTrack
 
 ### Deploy
 
+To host it on a company server with HTTPS, follow [docs/hosting-guide.md](docs/hosting-guide.md). `deployuild-release.ps1` builds one zip, and `install.ps1` in it installs WorkTracker as a Windows service that serves the web app and the API together.
+
 1. Take a backup.
 2. Publish the API and the frontend build.
-3. Set `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`, `Cors__Origins__0`, and the `Email` section outside source control. Production rejects a JWT key that contains `DEV_ONLY`.
+3. Set `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`, `Cors__Origins__0`, and the `Email` section outside source control. Outside Development the API refuses to start without a `Jwt:Key` of at least 32 characters, and any key containing `DEV_ONLY`.
 4. Keep the reminder at 17:00 India time. The daily reminder goes to active members of each department switched on under Email Reminders, on that department's working days from Attendance Settings (weekly offs, alternate Saturdays) and the Holiday Calendar. It skips anyone who already submitted that day, who marked the day Holiday or Leave on My Daily Work, or whose attendance for the day is Leave, CompOff, Absent, Weekly Off, or Holiday. Present and OD still get the reminder. `Email:Recipients` is no longer used. Monthly-plan reminders use Outlook Graph when `Email:Graph` is complete, and SMTP when it is not. The API logs a missing Graph setup and still starts. Plan reminders stay off until an admin enables them.
 5. Start the API, then the web app. The API listens on port 5080 and the web app on 5174.
 
@@ -106,10 +117,11 @@ dotnet tool run dotnet-ef database update --project backend/PrintFleet.WorkTrack
 Set these outside source control for anything other than the local sample:
 
 - `ConnectionStrings__DefaultConnection`
-- `Jwt__Key` (the development key is marked `DEV_ONLY` and is rejected in Production)
+- `Jwt__Key` (at least 32 characters; required outside Development)
 - `Jwt__Issuer`, `Jwt__Audience`
 - `Cors__Origins__0`
 - `Seed__Enabled` if a non-Development environment should load the sample
+- `Bootstrap__AdminEmail`, `Bootstrap__AdminName`, `Bootstrap__AdminPassword` to create the first Admin in an empty database
 - `MicrosoftLogin__Enabled`, `MicrosoftLogin__TenantId`, and `MicrosoftLogin__ClientId` for Sign in with Microsoft
 
 Sign in with Microsoft matches the person’s company email to an existing WorkTracker account. It does not create accounts and it does not use a client secret. In Microsoft Entra, register a single-tenant app, add a Single-page application platform, and set the redirect URI to the site login page (`http://192.168.3.135:5174/login` in development, and `https://<your-host>/login` in production). Then set the three `MicrosoftLogin` values above and restart the API. The login page shows **Sign in with Microsoft** under the password form. Password sign-in stays available.
