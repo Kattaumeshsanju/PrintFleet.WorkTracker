@@ -91,7 +91,7 @@ dotnet tool run dotnet-ef database update --project backend/PrintFleet.WorkTrack
 1. Take a backup.
 2. Publish the API and the frontend build.
 3. Set `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`, `Cors__Origins__0`, and the `Email` section outside source control. Production rejects a JWT key that contains `DEV_ONLY`.
-4. Keep the reminder at 17:00 India time, Monday to Friday. The daily reminder goes to active members of each department switched on under Email Reminders. It skips anyone who already submitted that day, or who is marked Holiday or Leave. `Email:Recipients` is no longer used. Monthly-plan reminders use Outlook Graph when `Email:Graph` is complete, and SMTP when it is not. The API logs a missing Graph setup and still starts. Plan reminders stay off until an admin enables them.
+4. Keep the reminder at 17:00 India time. The daily reminder goes to active members of each department switched on under Email Reminders, on that department's working days from Attendance Settings (weekly offs, alternate Saturdays) and the Holiday Calendar. It skips anyone who already submitted that day, who marked the day Holiday or Leave on My Daily Work, or whose attendance for the day is Leave, CompOff, Absent, Weekly Off, or Holiday. Present and OD still get the reminder. `Email:Recipients` is no longer used. Monthly-plan reminders use Outlook Graph when `Email:Graph` is complete, and SMTP when it is not. The API logs a missing Graph setup and still starts. Plan reminders stay off until an admin enables them.
 5. Start the API, then the web app. The API listens on port 5080 and the web app on 5174.
 
 ### Rollback
