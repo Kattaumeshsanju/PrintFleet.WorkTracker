@@ -6,7 +6,7 @@ import { api } from "../services/api";
 import type { Notice } from "../types";
 import { Loading } from "../components/ui";
 import { greeting, label, longDate, todayInput } from "../utils/format";
-import { activeNavItem, navigationFor, type NavItem } from "./navigation";
+import { activeNav, navigationFor, type NavTab, type VisibleNavItem } from "./navigation";
 
 const collapsedKey = "wt_sidebar_collapsed";
 
@@ -55,7 +55,7 @@ export function AppLayout() {
   }
   const sections = navigationFor(user);
   const visible = sections.flatMap((section) => section.items);
-  const current = activeNavItem(pathname, visible);
+  const current = activeNav(pathname, visible);
 
   useEffect(() => {
     localStorage.setItem(collapsedKey, collapsed ? "1" : "0");
@@ -122,12 +122,12 @@ export function AppLayout() {
               <div className={`px-3 pb-1 text-[11px] font-semibold tracking-[0.16em] text-[#9a9286] uppercase ${collapsed ? "lg:sr-only" : ""}`}>{section.label}</div>
               <div className="flex flex-col gap-0.5">
                 {section.items.map((item) => {
-                  const active = current?.to === item.to && current.label === item.label;
-                  const noticesItem = isTeamNotices(item);
+                  const active = current?.item.id === item.id;
+                  const noticesItem = hasNoticesTab(item);
                   const name = noticesItem && unread > 0 ? `${item.label}, ${unreadLabel(unread)}` : item.label;
                   return (
                     <Link
-                      key={`${section.id}-${item.label}`}
+                      key={`${section.id}-${item.id}`}
                       to={item.to}
                       title={collapsed ? name : undefined}
                       aria-label={name}
@@ -209,6 +209,9 @@ export function AppLayout() {
           </div>
         </header>
         <main className="mx-auto max-w-[1440px] px-4 py-6 lg:px-8">
+          {current && current.item.tabs.length > 1 ? (
+            <SectionTabs label={current.item.label} tabs={current.item.tabs} active={current.tab} unread={unread} />
+          ) : null}
           <Suspense fallback={<Loading label="Loading the page" />}>
             <Outlet />
           </Suspense>
@@ -222,8 +225,49 @@ function isNoticesPath(pathname: string) {
   return pathname === "/my-team/history" || pathname === "/team-notices";
 }
 
-function isTeamNotices(item: NavItem) {
-  return isNoticesPath(item.to);
+function hasNoticesTab(item: VisibleNavItem) {
+  return item.tabs.some((tab) => isNoticesPath(tab.to));
+}
+
+/** The pages that share one sidebar entry, as links across the top of the page. */
+function SectionTabs({ label, tabs, active, unread }: { label: string; tabs: NavTab[]; active: NavTab; unread: number }) {
+  const stripRef = useRef<HTMLElement>(null);
+  const activeRef = useRef<HTMLAnchorElement>(null);
+
+  // On narrow screens the strip scrolls sideways. Bring the open tab into view without moving the page.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = activeRef.current;
+    if (!strip || !tab) return;
+    const left = tab.offsetLeft - strip.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left < strip.scrollLeft) strip.scrollLeft = left - 16;
+    else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth + 16;
+  }, [active]);
+
+  return (
+    <nav ref={stripRef} aria-label={`${label} pages`} className="-mx-4 mb-5 overflow-x-auto overflow-y-hidden border-b border-line px-4 [scrollbar-width:none] lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
+      <div className="flex min-w-max gap-1">
+        {tabs.map((tab) => {
+          const selected = tab === active;
+          const showUnread = isNoticesPath(tab.to) && unread > 0;
+          return (
+            <Link
+              key={`${tab.to}-${tab.label}`}
+              ref={selected ? activeRef : undefined}
+              to={tab.to}
+              aria-current={selected ? "page" : undefined}
+              className={`relative flex h-10 items-center gap-2 rounded-t-lg px-3 text-sm font-semibold whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brass ${selected ? "text-ink" : "text-muted hover:bg-black/[0.03] hover:text-ink"}`}
+            >
+              {selected ? <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brass" aria-hidden="true" /> : null}
+              {tab.label}
+              {showUnread ? <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brass px-1 text-[10px] font-bold text-white" aria-label={unreadLabel(unread)}>{cap(unread)}</span> : null}
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
 }
 
 function cap(count: number) {
