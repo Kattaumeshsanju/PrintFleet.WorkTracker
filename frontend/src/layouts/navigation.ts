@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { AlertTriangle, Building2, CalendarCheck, CalendarClock, ChartColumn, ClipboardList, FlaskConical, FolderKanban, Landmark, LayoutDashboard, Mail, Settings, Shield, Users } from "lucide-react";
+import { Building2, CalendarCheck, CalendarClock, ChartColumn, ClipboardList, FolderKanban, LayoutDashboard, Settings, Users } from "lucide-react";
 import type { Role } from "../types";
 import { hasOverview, hasReports } from "../utils/format";
 
@@ -9,14 +9,27 @@ export type Access = {
   organizationReports?: boolean;
 };
 
-export type NavItem = {
+type Gate = {
+  /** Roles that see this entry. Ignored when `allow` is set. */
+  roles: Role[];
+  /** Custom rule, used instead of `roles` (for example organization grants). */
+  allow?: (access: Access) => boolean;
+};
+
+/** One page inside a sidebar entry. Shown as a tab at the top of the page when an entry has two or more. */
+export type NavTab = Gate & {
   to: string;
   label: string;
-  icon: LucideIcon;
-  end?: boolean;
+  /** Also active on deeper paths, such as /team/123 under /team. */
   nest?: boolean;
-  roles: Role[];
-  allow?: (access: Access) => boolean;
+};
+
+/** One sidebar entry. It opens its first visible tab. */
+export type NavItem = Gate & {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  tabs: NavTab[];
 };
 
 export type NavSection = {
@@ -25,87 +38,165 @@ export type NavSection = {
   items: NavItem[];
 };
 
+/** A sidebar entry with only the tabs this person can open. */
+export type VisibleNavItem = Omit<NavItem, "tabs"> & { to: string; tabs: NavTab[] };
+
+export type VisibleNavSection = Omit<NavSection, "items"> & { items: VisibleNavItem[] };
+
+const people: Role[] = ["Admin", "TeamLead", "TeamMember"];
+const orgOnly = (access: Access) => hasOverview(access) && access.role !== "Admin";
+// Attendance outside your own department is open to Admin and CEO only (see AttendanceRules.EnsureDepartment).
+const ceoOverview = (access: Access) => access.role === "CEO" && hasOverview(access);
+
 const navigation: NavSection[] = [
   {
     id: "workspace",
-    label: "Workspace",
+    label: "My work",
     items: [
-      { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, roles: ["Admin", "TeamLead", "TeamMember"] },
-      { to: "/daily", label: "My Daily Work", icon: CalendarClock, roles: ["Admin", "TeamLead", "TeamMember"] },
-      { to: "/monthly-plan", label: "My Monthly Plan", icon: ClipboardList, roles: ["Admin", "TeamLead", "TeamMember"] },
-      { to: "/reports/me", label: "My Reports", icon: ChartColumn, end: true, roles: ["Admin", "TeamLead", "TeamMember"] },
-      { to: "/attendance", label: "My Attendance", icon: CalendarCheck, end: true, roles: ["TeamMember"] },
+      { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, roles: people, tabs: [{ to: "/", label: "Dashboard", roles: people }] },
+      { id: "daily", label: "My Daily Work", icon: CalendarClock, roles: people, tabs: [{ to: "/daily", label: "My Daily Work", roles: people }] },
+      { id: "monthly", label: "My Monthly Plan", icon: ClipboardList, roles: people, tabs: [{ to: "/monthly-plan", label: "My Monthly Plan", roles: people }] },
+      { id: "my-attendance", label: "My Attendance", icon: CalendarCheck, roles: ["TeamMember"], tabs: [{ to: "/attendance", label: "My Attendance", roles: ["TeamMember"] }] },
     ],
   },
   {
     id: "team",
-    label: "Team Management",
+    label: "Team & reports",
     items: [
-      { to: "/team", label: "Team", icon: Users, end: true, nest: true, roles: ["Admin", "TeamLead"] },
-      { to: "/my-team", label: "Manage My Team", icon: Users, end: true, roles: ["TeamLead"] },
-      { to: "/my-team/history", label: "Team Notices", icon: Mail, end: true, roles: ["TeamLead"] },
-      { to: "/my-team", label: "My Team", icon: Users, end: true, roles: ["TeamMember"] },
-      { to: "/team-notices", label: "Team Notices", icon: Mail, roles: ["Admin"] },
-      { to: "/team-today", label: "Team Today", icon: CalendarClock, roles: ["Admin"] },
-      { to: "/plans", label: "Department Monthly Plan", icon: ClipboardList, roles: ["Admin", "TeamLead", "TeamMember"] },
-      { to: "/projects", label: "My Projects", icon: FolderKanban, roles: ["TeamMember"] },
-      { to: "/projects", label: "Department Projects", icon: FolderKanban, roles: ["TeamLead"] },
-      { to: "/projects", label: "Projects", icon: FolderKanban, roles: ["Admin"] },
-      { to: "/initiatives", label: "Initiatives", icon: FlaskConical, roles: ["Admin", "TeamLead", "TeamMember"] },
-      { to: "/attendance", label: "My Team Attendance", icon: CalendarCheck, end: true, roles: ["TeamLead"] },
-      { to: "/attendance/reports", label: "Attendance Reports", icon: ChartColumn, end: true, roles: ["TeamLead"] },
-      { to: "/reports/team", label: "Department Reports", icon: ChartColumn, end: true, roles: ["TeamLead"] },
+      {
+        id: "team",
+        label: "Team",
+        icon: Users,
+        roles: people,
+        tabs: [
+          { to: "/team", label: "Members", nest: true, roles: ["Admin", "TeamLead"] },
+          { to: "/my-team", label: "My Team", roles: ["TeamMember"] },
+          { to: "/my-team", label: "Manage team", roles: ["TeamLead"] },
+          { to: "/team-today", label: "Today", roles: ["Admin"] },
+          { to: "/plans", label: "Monthly plan", roles: people },
+          { to: "/my-team/history", label: "Notices", roles: ["TeamLead"] },
+          { to: "/team-notices", label: "Notices", roles: ["Admin"] },
+        ],
+      },
+      {
+        id: "projects",
+        label: "Projects",
+        icon: FolderKanban,
+        roles: people,
+        tabs: [
+          { to: "/projects", label: "Projects", roles: people },
+          { to: "/initiatives", label: "R&D initiatives", roles: people },
+          { to: "/executive/research", label: "Research portfolio", roles: ["Admin"] },
+        ],
+      },
+      {
+        id: "attendance",
+        label: "Attendance",
+        icon: CalendarCheck,
+        roles: ["Admin", "TeamLead", "CEO"],
+        allow: (access) => access.role === "Admin" || access.role === "TeamLead" || ceoOverview(access),
+        tabs: [
+          { to: "/attendance", label: "Register", roles: ["Admin", "TeamLead"] },
+          { to: "/attendance", label: "Overview", roles: ["CEO"], allow: ceoOverview },
+          { to: "/attendance/reports", label: "Reports", roles: ["Admin", "TeamLead"] },
+          { to: "/attendance/reports", label: "Department reports", roles: ["CEO"], allow: ceoOverview },
+          { to: "/attendance/holidays", label: "Holiday calendar", roles: ["Admin"] },
+          { to: "/attendance/settings", label: "Settings", roles: ["Admin"] },
+        ],
+      },
+      {
+        id: "reports",
+        label: "Reports",
+        icon: ChartColumn,
+        roles: ["Admin", "TeamLead", "TeamMember", "CEO"],
+        tabs: [
+          { to: "/reports/me", label: "My report", roles: people },
+          { to: "/reports/team", label: "Department", roles: ["TeamLead"] },
+          { to: "/reports/team", label: "Organization", roles: ["Admin"] },
+          { to: "/executive/reports", label: "Organization", roles: ["CEO"], allow: (access) => hasReports(access) && access.role !== "Admin" },
+        ],
+      },
     ],
   },
   {
     id: "organization",
     label: "Organization",
     items: [
-      { to: "/organization-access", label: "Organization Access", icon: Shield, roles: ["Admin"] },
-      { to: "/executive", label: "Executive Overview", icon: Landmark, end: true, roles: ["Admin", "CEO"], allow: hasOverview },
-      { to: "/departments", label: "Departments", icon: Building2, roles: ["Admin"] },
-      { to: "/executive/departments", label: "Departments", icon: Building2, end: true, nest: true, roles: ["CEO"], allow: (access) => hasOverview(access) && access.role !== "Admin" },
-      { to: "/executive/projects", label: "Projects", icon: FolderKanban, end: true, nest: true, roles: ["CEO"], allow: (access) => hasOverview(access) && access.role !== "Admin" },
-      { to: "/executive/plans", label: "Monthly Plans", icon: ClipboardList, roles: ["CEO"], allow: (access) => hasOverview(access) && access.role !== "Admin" },
-      { to: "/reports/team", label: "Organization Reports", icon: ChartColumn, end: true, roles: ["Admin"] },
-      { to: "/executive/reports", label: "Organization Reports", icon: ChartColumn, roles: ["CEO"], allow: (access) => hasReports(access) && access.role !== "Admin" },
-      { to: "/executive/risks", label: "Risks and Delays", icon: AlertTriangle, roles: ["Admin", "CEO"], allow: hasOverview },
-      { to: "/attendance", label: "Organization Attendance", icon: CalendarCheck, end: true, roles: ["Admin"] },
-      { to: "/attendance/reports", label: "Attendance Reports", icon: ChartColumn, end: true, roles: ["Admin"] },
-      { to: "/attendance/holidays", label: "Holiday Calendar", icon: CalendarClock, roles: ["Admin"] },
-      { to: "/attendance/settings", label: "Attendance Settings", icon: Settings, roles: ["Admin"] },
-      { to: "/attendance", label: "Organization Attendance Overview", icon: CalendarCheck, end: true, roles: ["CEO"], allow: (access) => hasOverview(access) && access.role !== "Admin" },
-      { to: "/attendance/reports", label: "Department Attendance Reports", icon: ChartColumn, end: true, roles: ["CEO"], allow: (access) => hasOverview(access) && access.role !== "Admin" },
-      { to: "/executive/research", label: "Research Portfolio", icon: FlaskConical, roles: ["Admin", "CEO"] },
+      {
+        id: "organization",
+        label: "Organization",
+        icon: Building2,
+        roles: ["Admin", "CEO"],
+        allow: hasOverview,
+        tabs: [
+          { to: "/executive", label: "Overview", roles: ["Admin", "CEO"], allow: hasOverview },
+          { to: "/departments", label: "Departments", roles: ["Admin"] },
+          { to: "/executive/departments", label: "Departments", nest: true, roles: ["CEO"], allow: orgOnly },
+          { to: "/executive/projects", label: "Projects", nest: true, roles: ["CEO"], allow: orgOnly },
+          { to: "/executive/plans", label: "Monthly plans", roles: ["CEO"], allow: orgOnly },
+          { to: "/executive/risks", label: "Risks and delays", roles: ["Admin", "CEO"], allow: hasOverview },
+          { to: "/executive/research", label: "Research portfolio", roles: ["CEO"] },
+          { to: "/organization-access", label: "Access", roles: ["Admin"] },
+        ],
+      },
     ],
   },
   {
     id: "system",
     label: "System",
     items: [
-      { to: "/settings/reminders", label: "Email Reminders", icon: Mail, roles: ["Admin"] },
-      { to: "/settings", label: "Settings", icon: Settings, roles: ["Admin", "CEO", "TeamLead", "TeamMember"] },
+      {
+        id: "settings",
+        label: "Settings",
+        icon: Settings,
+        roles: ["Admin", "CEO", "TeamLead", "TeamMember"],
+        tabs: [
+          { to: "/settings", label: "My account", roles: ["Admin", "CEO", "TeamLead", "TeamMember"] },
+          { to: "/settings/reminders", label: "Email reminders", roles: ["Admin"] },
+        ],
+      },
     ],
   },
 ];
 
-export function isNavItemActive(pathname: string, item: Pick<NavItem, "to" | "nest">) {
-  if (pathname === item.to) return true;
-  return Boolean(item.nest && item.to !== "/" && pathname.startsWith(`${item.to}/`));
+function sees(gate: Gate, access: Access) {
+  return gate.allow ? gate.allow(access) : gate.roles.includes(access.role as Role);
 }
 
-export function activeNavItem<T extends Pick<NavItem, "to" | "label" | "nest">>(pathname: string, items: T[]) {
-  const matches = items.filter((item) => isNavItemActive(pathname, item));
-  return matches.reduce<T | null>((best, item) => (!best || item.to.length > best.to.length ? item : best), null);
+export function isNavTabActive(pathname: string, tab: Pick<NavTab, "to" | "nest">) {
+  if (pathname === tab.to) return true;
+  return Boolean(tab.nest && tab.to !== "/" && pathname.startsWith(`${tab.to}/`));
 }
 
-export function navigationFor(access?: Access | Role | null) {
+/** The sidebar entry and tab for this address. The longest matching path wins. */
+export function activeNav(pathname: string, items: VisibleNavItem[]) {
+  let best: { item: VisibleNavItem; tab: NavTab } | null = null;
+  for (const item of items) {
+    for (const tab of item.tabs) {
+      if (!isNavTabActive(pathname, tab)) continue;
+      if (!best || tab.to.length > best.tab.to.length) best = { item, tab };
+    }
+  }
+  return best;
+}
+
+export function navigationFor(access?: Access | Role | null): VisibleNavSection[] {
   const value: Access = typeof access === "string" || access == null ? { role: access ?? null } : access;
   if (!value.role) return [];
-  return navigation
+  // The CEO's home is the organization overview, so that section leads.
+  const ordered = value.role === "CEO"
+    ? [...navigation].sort((a, b) => Number(b.id === "organization") - Number(a.id === "organization"))
+    : navigation;
+  return ordered
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => item.allow ? item.allow(value) : item.roles.includes(value.role as Role)),
+      items: section.items
+        .filter((item) => sees(item, value))
+        .map((item) => {
+          const tabs = item.tabs.filter((tab) => sees(tab, value));
+          return { ...item, tabs, to: tabs[0]?.to ?? "/" };
+        })
+        .filter((item) => item.tabs.length > 0),
     }))
     .filter((section) => section.items.length > 0);
 }
