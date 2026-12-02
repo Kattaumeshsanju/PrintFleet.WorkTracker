@@ -11,13 +11,28 @@ namespace PrintFleet.WorkTracker.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _auth;
+    private readonly IMicrosoftLoginService _microsoft;
 
-    public AuthController(IAuthService auth) => _auth = auth;
+    public AuthController(IAuthService auth, IMicrosoftLoginService microsoft)
+    {
+        _auth = auth;
+        _microsoft = microsoft;
+    }
 
     [AllowAnonymous]
     [HttpPost("login")]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken ct)
         => Ok(await _auth.LoginAsync(request, ct));
+
+    [AllowAnonymous]
+    [HttpGet("microsoft")]
+    public ActionResult<MicrosoftLoginConfigDto> MicrosoftConfig()
+        => Ok(_microsoft.PublicConfig());
+
+    [AllowAnonymous]
+    [HttpPost("microsoft")]
+    public async Task<ActionResult<LoginResponse>> Microsoft(MicrosoftLoginRequest request, CancellationToken ct)
+        => Ok(await _microsoft.LoginAsync(request.IdToken, ct));
 
     [Authorize]
     [HttpGet("me")]

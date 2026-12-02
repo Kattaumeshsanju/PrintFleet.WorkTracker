@@ -260,46 +260,145 @@ public class ExportService : IExportService
         container.Page(page =>
         {
             page.Size(PageSizes.A4.Landscape());
-            page.Margin(36);
-            page.DefaultTextStyle(x => x.FontSize(10));
-            page.Header().Text($"Team report  ·  {ReportService.MonthName(report.Year, report.Month)}").FontSize(18).SemiBold();
-            page.Content().PaddingVertical(12).Column(column =>
+            page.Margin(28);
+            page.DefaultTextStyle(x => x.FontSize(9));
+            page.Header().Column(header =>
             {
-                column.Spacing(4);
-                column.Item().Text($"Plan completion {report.CompletionPercent:0.#}%    Hours attainment {report.HoursAttainment:0.#}%    Utilization {report.UtilizationPercent:0.#}%    Updates {report.UpdateCompliance:0.#}%");
-                column.Item().Text($"Planned {report.PlannedTasks}    Completed {report.CompletedTasks}    Blocked {report.BlockedTasks}    Missing days {report.MissingDays}    Low-hour days {report.LowHourDays}");
-                column.Item().Text($"Utilization uses {report.ExpectedHoursPerDay:0} hours on each weekday that is not Holiday or Leave, through today. A low-hour day is under 6 hours.");
-                column.Item().Text(report.IncludesSelf ? "Includes the Team Lead's own work." : "Team members only. The Team Lead is excluded.");
-                column.Item().PaddingTop(8).Table(table =>
+                header.Item().Text($"Work report  ·  {ReportService.MonthName(report.Year, report.Month)}").FontSize(16).SemiBold();
+                header.Item().Text(report.IncludesSelf
+                    ? "Includes the signed-in person's own work."
+                    : "Team members only. The signed-in lead is excluded.").FontSize(8).FontColor("#6B675E");
+            });
+            page.Content().PaddingVertical(8).Column(column =>
+            {
+                column.Spacing(8);
+                column.Item().Table(table =>
                 {
                     table.ColumnsDefinition(columns =>
                     {
-                        columns.RelativeColumn(3);
                         columns.RelativeColumn();
                         columns.RelativeColumn();
                         columns.RelativeColumn();
                         columns.RelativeColumn();
                     });
-                    table.Header(header =>
+                    if (report.IncludesDailyMetrics)
                     {
-                        HeaderCell(header.Cell(), "Employee");
-                        HeaderCell(header.Cell(), "Planned");
-                        HeaderCell(header.Cell(), "Completed");
-                        HeaderCell(header.Cell(), "Hours");
-                        HeaderCell(header.Cell(), "Completion");
-                    });
-                    foreach (var item in report.Rows)
+                        MetricCell(table.Cell(), "Plan completion", PlanText(report.CompletionPercent, report.PlannedTasks), report.PlannedTasks == 0 ? "Cancelled goals are not counted." : $"{report.CompletedTasks} of {report.PlannedTasks} fully complete, weighted by estimated hours.");
+                        MetricCell(table.Cell(), "Hours attainment", Pct(report.HoursAttainment), $"{Hours(report.ActualHours)} logged of {Hours(report.PlannedHours)} planned.");
+                        MetricCell(table.Cell(), "Utilization", Pct(report.UtilizationPercent), $"{report.ExpectedHoursPerDay:0}h expected on {report.AvailableDays} available days.");
+                        MetricCell(table.Cell(), "Update compliance", Pct(report.UpdateCompliance), $"{report.MissingDays} missing days · {report.LowHourDays} under 6h · {report.BlockedTasks} blocked.");
+                    }
+                    else
                     {
-                        BodyCell(table.Cell(), item.Name);
-                        BodyCell(table.Cell(), item.Planned.ToString(CultureInfo.InvariantCulture));
-                        BodyCell(table.Cell(), item.Completed.ToString(CultureInfo.InvariantCulture));
-                        BodyCell(table.Cell(), item.ActualHours.ToString("0.##", CultureInfo.InvariantCulture));
-                        BodyCell(table.Cell(), $"{item.CompletionPercent:0.#}%");
+                        MetricCell(table.Cell(), "Plan completion", PlanText(report.CompletionPercent, report.PlannedTasks), report.PlannedTasks == 0 ? "Cancelled goals are not counted." : $"{report.CompletedTasks} of {report.PlannedTasks} fully complete, weighted by estimated hours.");
+                        MetricCell(table.Cell(), "Planned hours", Hours(report.PlannedHours), "Estimated hours on goals that are not cancelled.");
+                        MetricCell(table.Cell(), "Logged hours", Hours(report.ActualHours), report.PlannedHours == 0 ? "No planned hours this month." : $"{Pct(report.HoursAttainment)} of the plan.");
+                        MetricCell(table.Cell(), "Blocked goals", report.BlockedTasks.ToString(CultureInfo.InvariantCulture), "Goals still marked blocked.");
                     }
                 });
+
+                if (report.IncludesDailyMetrics)
+                {
+                    column.Item().PaddingTop(4).Text("KPI by employee").FontSize(13).SemiBold();
+                    column.Item().Text($"Counted through today. Weekends are excluded. Holiday and Leave are not expected working days. Utilization is logged hours against {report.ExpectedHoursPerDay:0} hours a day. A low-hour day has some time logged, but under 6 hours.").FontSize(8).FontColor("#6B675E");
+                    column.Item().Table(KpiTable);
+                }
+
+                column.Item().PaddingTop(4).Text("Work by employee").FontSize(13).SemiBold();
+                column.Item().Table(WorkTable);
+
+                column.Item().PaddingTop(4).Text("Tasks by status").FontSize(13).SemiBold();
+                if (report.StatusDistribution.Count == 0)
+                    column.Item().Text("No goals in this report.").FontSize(8).FontColor("#6B675E");
+                else
+                    column.Item().Table(StatusTable);
             });
             Footer(page);
         });
+
+        void KpiTable(TableDescriptor table)
+        {
+            table.ColumnsDefinition(columns =>
+            {
+                columns.RelativeColumn(2.4f);
+                for (var i = 0; i < 11; i++) columns.RelativeColumn();
+            });
+            table.Header(header =>
+            {
+                foreach (var title in new[] { "Employee", "Plan", "Attainment", "Utilization", "Updates", "Available", "Logged", "Missing", "Low", "Leave", "Holiday", "Blocked" })
+                    HeaderCell(header.Cell(), title, 7.5f);
+            });
+            foreach (var item in report.Rows)
+            {
+                BodyCell(table.Cell(), item.Name, 7.5f);
+                BodyCell(table.Cell(), PlanText(item.CompletionPercent, item.Planned), 7.5f);
+                BodyCell(table.Cell(), Pct(item.HoursAttainment), 7.5f);
+                BodyCell(table.Cell(), Pct(item.UtilizationPercent), 7.5f);
+                BodyCell(table.Cell(), Pct(item.UpdateCompliance), 7.5f);
+                BodyCell(table.Cell(), item.AvailableDays.ToString(CultureInfo.InvariantCulture), 7.5f);
+                BodyCell(table.Cell(), $"{item.DaysLogged}/{item.AvailableDays}", 7.5f);
+                BodyCell(table.Cell(), item.MissingDays.ToString(CultureInfo.InvariantCulture), 7.5f);
+                BodyCell(table.Cell(), item.LowHourDays.ToString(CultureInfo.InvariantCulture), 7.5f);
+                BodyCell(table.Cell(), item.LeaveDays.ToString(CultureInfo.InvariantCulture), 7.5f);
+                BodyCell(table.Cell(), item.HolidayDays.ToString(CultureInfo.InvariantCulture), 7.5f);
+                BodyCell(table.Cell(), item.Blocked.ToString(CultureInfo.InvariantCulture), 7.5f);
+            }
+        }
+
+        void WorkTable(TableDescriptor table)
+        {
+            table.ColumnsDefinition(columns =>
+            {
+                columns.RelativeColumn(3);
+                columns.RelativeColumn();
+                columns.RelativeColumn();
+                columns.RelativeColumn(1.3f);
+                columns.RelativeColumn(1.2f);
+                columns.RelativeColumn(1.2f);
+            });
+            table.Header(header =>
+            {
+                HeaderCell(header.Cell(), "Employee", 8);
+                HeaderCell(header.Cell(), "Planned", 8);
+                HeaderCell(header.Cell(), "Completed", 8);
+                HeaderCell(header.Cell(), "Planned hours", 8);
+                HeaderCell(header.Cell(), "Logged", 8);
+                HeaderCell(header.Cell(), "Completion", 8);
+            });
+            foreach (var item in report.Rows)
+            {
+                table.Cell().BorderBottom(0.5f).BorderColor("#E6E2D8").Padding(3).Column(stack =>
+                {
+                    stack.Item().Text(item.Name).FontSize(8);
+                    if (!string.IsNullOrWhiteSpace(item.JobTitle))
+                        stack.Item().Text(item.JobTitle).FontSize(7).FontColor("#6B675E");
+                });
+                BodyCell(table.Cell(), item.Planned.ToString(CultureInfo.InvariantCulture), 8);
+                BodyCell(table.Cell(), item.Completed.ToString(CultureInfo.InvariantCulture), 8);
+                BodyCell(table.Cell(), Hours(item.PlannedHours), 8);
+                BodyCell(table.Cell(), Hours(item.ActualHours), 8);
+                BodyCell(table.Cell(), PlanText(item.CompletionPercent, item.Planned), 8);
+            }
+        }
+
+        void StatusTable(TableDescriptor table)
+        {
+            table.ColumnsDefinition(columns =>
+            {
+                columns.RelativeColumn(3);
+                columns.ConstantColumn(80);
+            });
+            table.Header(header =>
+            {
+                HeaderCell(header.Cell(), "Status", 8);
+                HeaderCell(header.Cell(), "Goals", 8);
+            });
+            foreach (var item in report.StatusDistribution)
+            {
+                BodyCell(table.Cell(), item.Status, 8);
+                BodyCell(table.Cell(), item.Count.ToString(CultureInfo.InvariantCulture), 8);
+            }
+        }
     }).GeneratePdf();
 
     public byte[] DailyPdf(DayViewDto day) => Document.Create(container =>
@@ -568,10 +667,30 @@ public class ExportService : IExportService
     }
 
     private static void HeaderCell(IContainer cell, string text)
-        => cell.Background("#1C2433").Padding(4).Text(text).FontColor(Colors.White).SemiBold();
+        => HeaderCell(cell, text, 10);
+
+    private static void HeaderCell(IContainer cell, string text, float size)
+        => cell.Background("#1C2433").Padding(3).AlignMiddle().Text(text).FontSize(size).FontColor(Colors.White).SemiBold();
 
     private static void BodyCell(IContainer cell, string text)
-        => cell.BorderBottom(0.5f).BorderColor("#E6E2D8").Padding(4).Text(text);
+        => BodyCell(cell, text, 10);
+
+    private static void BodyCell(IContainer cell, string text, float size)
+        => cell.BorderBottom(0.5f).BorderColor("#E6E2D8").Padding(3).AlignMiddle().Text(text).FontSize(size);
+
+    private static void MetricCell(IContainer cell, string label, string value, string hint)
+        => cell.Border(0.5f).BorderColor("#E6E2D8").Padding(6).Column(stack =>
+        {
+            stack.Item().Text(label).FontSize(8).FontColor("#6B675E");
+            stack.Item().PaddingTop(2).Text(value).FontSize(13).SemiBold();
+            stack.Item().PaddingTop(2).Text(hint).FontSize(7.5f).FontColor("#6B675E");
+        });
+
+    private static string Pct(decimal value) => value.ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+    private static string PlanText(decimal percent, int planned) => planned == 0 ? "No goals" : Pct(percent);
+
+    private static string Hours(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "h";
 
     private static void Footer(PageDescriptor page)
         => page.Footer().AlignRight().Text(text =>

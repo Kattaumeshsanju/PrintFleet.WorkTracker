@@ -66,8 +66,9 @@ public class AttendanceRulesTests
         AttendanceRules.EnsureDepartment(Roles.Admin, null, other);
         Assert.False(AttendanceRules.CanEdit(Roles.Ceo));
         Assert.False(AttendanceRules.CanEdit(Roles.TeamMember));
+        Assert.True(AttendanceRules.CanEdit(Roles.TeamLead));
         Assert.True(AttendanceRules.RegisterIsLocked(AttendanceRegisterStatuses.Approved, true));
-        Assert.True(AttendanceRules.RegisterIsLocked(AttendanceRegisterStatuses.Submitted, false));
-        Assert.False(AttendanceRules.RegisterIsLocked(AttendanceRegisterStatuses.Submitted, true));
+        Assert.False(AttendanceRules.RegisterIsLocked(AttendanceRegisterStatuses.Submitted, false));
+        Assert.False(AttendanceRules.RegisterIsLocked(AttendanceRegisterStatuses.Draft, false));
     }
 }

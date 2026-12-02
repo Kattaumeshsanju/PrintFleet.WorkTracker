@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Badge, Button, Field, Loading, PageHeader, inputClass, useToast } from "../components/ui";
 import { useAuth } from "../auth/AuthContext";
 import { api, downloadFile, errorText } from "../services/api";
@@ -112,10 +113,6 @@ export function AttendancePage({ view }: { view: View }) {
   }, [canChooseDepartment]);
 
   useEffect(() => {
-    if (view === "reports") {
-      api<Report>(`/api/attendance/reports?year=${year}&month=${monthNumber}`).then((data) => { setReport(data); setError(""); }).catch((err) => setError(errorText(err)));
-      return;
-    }
     if (view === "holidays" || view === "settings") {
       api<Holiday[]>(`/api/attendance/holidays?year=${year}`).then(setHolidays).catch((err) => setError(errorText(err)));
       if (view === "settings") {
@@ -123,6 +120,13 @@ export function AttendancePage({ view }: { view: View }) {
         api<NumberRow[]>("/api/attendance/employees").then(setNumbers).catch((err) => setError(errorText(err)));
       }
       return;
+    }
+    if (view === "reports") {
+      api<Report>(`/api/attendance/reports?year=${year}&month=${monthNumber}`).then((data) => { setReport(data); setError(""); }).catch((err) => setError(errorText(err)));
+      if (!departmentId && role !== "TeamLead") {
+        setMonth(null);
+        return;
+      }
     }
     const query = new URLSearchParams({ year: String(year), month: String(monthNumber) });
     if (departmentId) query.set("departmentId", departmentId);
@@ -132,7 +136,7 @@ export function AttendancePage({ view }: { view: View }) {
       if (!data.dates.some((item) => item.date === date)) setDate(data.dates[0]?.date ?? date);
     }).catch((err) => setError(errorText(err)));
     api<Correction[]>(`/api/attendance/corrections${departmentId ? `?departmentId=${departmentId}` : ""}`).then(setCorrections).catch(() => setCorrections([]));
-  }, [view, year, monthNumber, departmentId]);
+  }, [view, year, monthNumber, departmentId, role]);
 
   const visible = useMemo(() => {
     if (!month) return [];
@@ -208,7 +212,7 @@ export function AttendancePage({ view }: { view: View }) {
       </div>
 
       {view === "reports" ? (
-        error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : report ? <ReportTable report={{ ...report, departments: departmentId ? report.departments.filter((row) => row.departmentId === departmentId) : report.departments }} /> : <Loading />
+        error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : report ? <ReportTable report={{ ...report, departments: departmentId ? report.departments.filter((row) => row.departmentId === departmentId) : report.departments }} canEdit={role === "Admin" || role === "TeamLead"} onEdit={setDepartmentId} /> : <Loading />
       ) : null}
 
       {view === "holidays" ? (
@@ -247,7 +251,7 @@ export function AttendancePage({ view }: { view: View }) {
         })} />
       ) : null}
 
-      {view === "entry" && month ? (
+      {(view === "entry" || (view === "reports" && departmentId) || (view === "reports" && role === "TeamLead")) && month ? (
         <>
           <div className="mb-4 grid gap-3 md:grid-cols-4">
             <Stat label="Department" value={month.departmentName} />
@@ -259,6 +263,7 @@ export function AttendancePage({ view }: { view: View }) {
             <Badge value={month.registerStatus} />
             <span className="text-sm text-muted">Prepared {month.preparedOn}</span>
             {month.reviewReason ? <span className="text-sm text-muted">Reason: {month.reviewReason}</span> : null}
+            {!month.canEdit && (role === "Admin" || role === "TeamLead") ? <span className="text-sm">This month is approved, so attendance stays locked until an admin reopens it.</span> : null}
           </div>
           {month.warnings.length > 0 ? (
             <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
@@ -272,7 +277,7 @@ export function AttendancePage({ view }: { view: View }) {
           </div>
           {panel === "daily" ? (
             <DailyPanel
-              month={month}
+              month={month.registerStatus === "Approved" ? month : { ...month, canEdit: role === "TeamLead" || role === "Admin" || month.canEdit }}
               date={date}
               people={visible}
               employeeId={employeeId}
@@ -416,18 +421,26 @@ function DailyPanel({ month, date, people, employeeId, busy, member, onDate, onE
                 <tr key={person.userId} className="border-t border-line">
                   <td className="px-3 py-2">{person.employeeNumber || "Missing"}</td>
                   <td className="px-3 py-2 font-semibold">{person.name}</td>
-                  <td className="px-3 py-2">{label(status)}</td>
-                  <td className="px-3 py-2">{mark?.remarks || "—"}</td>
+                  <td className="px-3 py-2">
+                    {month.canEdit ? (
+                      <select className="rounded-lg border border-line bg-white px-2 py-1" aria-label={`Status for ${person.name}`} value={status} disabled={busy} onChange={(event) => {
+                        const note = event.currentTarget.closest("tr")?.querySelector("input")?.value as string | undefined;
+                        onStatus(person.userId, event.target.value, note || mark?.remarks || undefined);
+                      }}>
+                        {statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}
+                      </select>
+                    ) : label(status)}
+                  </td>
+                  <td className="px-3 py-2">
+                    {month.canEdit ? <input className="w-full min-w-36 rounded-lg border border-line px-2 py-1" aria-label={`Remarks for ${person.name}`} defaultValue={mark?.remarks ?? ""} key={`${person.userId}-${date}-${mark?.remarks ?? ""}`} onBlur={(event) => { if (event.target.value !== (mark?.remarks ?? "") && status !== "NotMarked") onStatus(person.userId, status, event.target.value); }} /> : (mark?.remarks || "—")}
+                  </td>
                   {month.canEdit ? (
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-1">
-                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "Present", remarks)}>Present</Button>
-                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "Leave", remarks)}>Leave</Button>
-                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "OD", remarks)}>OD</Button>
-                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "CompOff", remarks)}>C-off</Button>
-                        <select className="rounded-lg border border-line px-2 py-1" aria-label={`Status for ${person.name}`} value={status} onChange={(event) => onStatus(person.userId, event.target.value, remarks)}>
-                          {statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}
-                        </select>
+                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "Present", remarks || mark?.remarks || undefined)}>Present</Button>
+                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "Leave", remarks || mark?.remarks || undefined)}>Leave</Button>
+                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "OD", remarks || mark?.remarks || undefined)}>OD</Button>
+                        <Button variant="ghost" disabled={busy} onClick={() => onStatus(person.userId, "CompOff", remarks || mark?.remarks || undefined)}>C-off</Button>
                       </div>
                     </td>
                   ) : null}
@@ -513,13 +526,13 @@ function RegisterTable({ month, people }: { month: Month; people: Employee[] }) 
   );
 }
 
-function ReportTable({ report }: { report: Report }) {
+function ReportTable({ report, canEdit, onEdit }: { report: Report; canEdit: boolean; onEdit: (departmentId: string) => void }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-white">
       <table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
           <tr>
-            {["Department", "Status", "Employees", "Present", "Leave", "C-off", "OD", "Absent", "Unmarked", "Completion"].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}
+            {["Department", "Status", "Employees", "Present", "Leave", "C-off", "OD", "Absent", "Unmarked", "Completion", ""].map((heading) => <th key={heading || "action"} className="px-3 py-2">{heading}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -535,6 +548,7 @@ function ReportTable({ report }: { report: Report }) {
               <td className="px-3 py-2">{row.absent}</td>
               <td className="px-3 py-2">{row.unmarked}</td>
               <td className="px-3 py-2">{row.completionPercent}%</td>
+              <td className="px-3 py-2">{canEdit ? <Button variant="ghost" onClick={() => onEdit(row.departmentId)}>Edit</Button> : <Link className="font-semibold" to={`/attendance?departmentId=${row.departmentId}`}>View</Link>}</td>
             </tr>
           ))}
         </tbody>

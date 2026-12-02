@@ -91,7 +91,7 @@ dotnet tool run dotnet-ef database update --project backend/PrintFleet.WorkTrack
 1. Take a backup.
 2. Publish the API and the frontend build.
 3. Set `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`, `Cors__Origins__0`, and the `Email` section outside source control. Production rejects a JWT key that contains `DEV_ONLY`.
-4. Keep the reminder at 17:00 India time, Monday to Friday. The daily reminder goes to active members of each department switched on under Email Reminders. It skips anyone who already submitted that day, or who is marked Holiday or Leave. `Email:Recipients` is no longer used. Monthly-plan reminders use Outlook Graph when `Email:Graph` is complete, and SMTP when it is not. The API logs a missing Graph setup and still starts. Plan reminders stay off until an admin enables them.
+4. Keep the reminder at 17:00 India time. The daily reminder goes to active members of each department switched on under Email Reminders, on that department's working days from Attendance Settings (weekly offs, alternate Saturdays) and the Holiday Calendar. It skips anyone who already submitted that day, who marked the day Holiday or Leave on My Daily Work, or whose attendance for the day is Leave, CompOff, Absent, Weekly Off, or Holiday. Present and OD still get the reminder. `Email:Recipients` is no longer used. Monthly-plan reminders use Outlook Graph when `Email:Graph` is complete, and SMTP when it is not. The API logs a missing Graph setup and still starts. Plan reminders stay off until an admin enables them.
 5. Start the API, then the web app. The API listens on port 5080 and the web app on 5174.
 
 ### Rollback
@@ -110,3 +110,6 @@ Set these outside source control for anything other than the local sample:
 - `Jwt__Issuer`, `Jwt__Audience`
 - `Cors__Origins__0`
 - `Seed__Enabled` if a non-Development environment should load the sample
+- `MicrosoftLogin__Enabled`, `MicrosoftLogin__TenantId`, and `MicrosoftLogin__ClientId` for Sign in with Microsoft
+
+Sign in with Microsoft matches the person’s company email to an existing WorkTracker account. It does not create accounts and it does not use a client secret. In Microsoft Entra, register a single-tenant app, add a Single-page application platform, and set the redirect URI to the site login page (`http://192.168.3.135:5174/login` in development, and `https://<your-host>/login` in production). Then set the three `MicrosoftLogin` values above and restart the API. The login page shows **Sign in with Microsoft** under the password form. Password sign-in stays available.

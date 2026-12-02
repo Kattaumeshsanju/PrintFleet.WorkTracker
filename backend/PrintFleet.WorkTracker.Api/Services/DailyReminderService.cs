@@ -48,7 +48,9 @@ public class DailyReminderService : BackgroundService
         var options = _options.Value;
         var local = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, India);
         var today = DateOnly.FromDateTime(local.Date);
-        if (!options.Enabled || WorkMetrics.IsWeekend(today)) return;
+        // Weekly offs, alternate Saturdays and holidays come from each department's
+        // attendance work calendar further down, not from a fixed Saturday/Sunday rule.
+        if (!options.Enabled) return;
         if (local.TimeOfDay < new TimeSpan(options.Hour, options.Minute, 0)) return;
 
         await using var scope = _scopes.CreateAsyncScope();
@@ -70,17 +72,43 @@ public class DailyReminderService : BackgroundService
 
         var users = await db.Users.AsNoTracking()
             .Where(x => x.DepartmentId != null)
-            .Select(x => new { x.Id, x.Email, x.Name, x.Role, x.IsActive, DepartmentActive = x.Department!.IsActive, x.Department!.DailyReminderEnabled })
+            .Select(x => new { x.Id, x.Email, x.Name, x.Role, x.IsActive, x.DepartmentId, DepartmentActive = x.Department!.IsActive, x.Department!.DailyReminderEnabled })
             .ToListAsync(ct);
         var submissions = await db.DailySubmissions.AsNoTracking()
             .Where(x => x.WorkDate == today)
             .Select(x => new { x.UserId, x.Status, x.DayType })
             .ToListAsync(ct);
         var submissionByUser = submissions.ToDictionary(x => x.UserId);
+        var attendance = await db.AttendanceDays.AsNoTracking()
+            .Where(x => x.AttendanceDate == today)
+            .Select(x => new { x.UserId, x.Status })
+            .ToListAsync(ct);
+        var attendanceByUser = attendance
+            .GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => g.First().Status);
+        var calendars = (await db.DepartmentWorkCalendars.AsNoTracking().ToListAsync(ct))
+            .ToDictionary(x => x.DepartmentId, x => AttendanceRules.Parse(x.WeeklyOffs, x.AlternateSaturday));
+        var holidays = await db.CompanyHolidays.AsNoTracking()
+            .Where(x => x.HolidayDate == today)
+            .Select(x => x.DepartmentId)
+            .ToListAsync(ct);
+        var workingByDepartment = new Dictionary<Guid, bool>();
+        bool IsWorkingDay(Guid departmentId)
+        {
+            if (workingByDepartment.TryGetValue(departmentId, out var known)) return known;
+            var calendar = calendars.GetValueOrDefault(departmentId) ?? AttendanceRules.Default;
+            var holidayToday = holidays.Any(id => id is null || id == departmentId);
+            var working = AttendanceRules.IsWorkingDay(today, calendar, holidayToday ? new HashSet<DateOnly> { today } : []);
+            workingByDepartment[departmentId] = working;
+            return working;
+        }
+
         var selected = DailyReminderRules.Select(
-            users.Select(x => new DailyReminderCandidate(x.Id, x.Email, x.Role, x.IsActive, x.DepartmentActive, x.DailyReminderEnabled)),
+            users.Select(x => new DailyReminderCandidate(x.Id, x.Email, x.Role, x.IsActive, x.DepartmentActive, x.DailyReminderEnabled, x.DepartmentId)),
             id => submissionByUser.TryGetValue(id, out var row) ? row.Status : null,
-            id => submissionByUser.TryGetValue(id, out var row) ? row.DayType : null);
+            id => submissionByUser.TryGetValue(id, out var row) ? row.DayType : null,
+            id => attendanceByUser.GetValueOrDefault(id),
+            person => person.DepartmentId is Guid departmentId && IsWorkingDay(departmentId));
         if (selected.Count == 0) return;
         var selectedIds = selected.Select(x => x.UserId).ToHashSet();
         var names = users.ToDictionary(x => x.Id, x => x.Name);

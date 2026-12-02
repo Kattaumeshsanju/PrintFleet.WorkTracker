@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "../services/api";
 import type { LoginResponse, User } from "../types";
@@ -7,6 +7,7 @@ type AuthValue = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  acceptLogin: (result: LoginResponse) => void;
   logout: () => void;
   refresh: () => Promise<void>;
 };
@@ -36,6 +37,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
+  const acceptLogin = useCallback((result: LoginResponse) => {
+    localStorage.setItem("wt_token", result.token);
+    setUser(result.user);
+  }, []);
+
   const value = useMemo<AuthValue>(() => ({
     user,
     loading,
@@ -48,11 +54,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem("wt_token", result.token);
       setUser(result.user);
     },
+    acceptLogin,
     logout() {
       localStorage.removeItem("wt_token");
       setUser(null);
     },
-  }), [user, loading]);
+  }), [user, loading, acceptLogin]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
