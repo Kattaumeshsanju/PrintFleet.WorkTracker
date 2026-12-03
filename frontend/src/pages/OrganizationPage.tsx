@@ -85,13 +85,13 @@ export function OrganizationPage() {
         <Stat label="Planned vs completed" value={`${data.completedGoals} / ${data.plannedGoals}`} />
         <Stat label="Plan completion" value={data.hasGoals ? `${data.completionPercent}%` : "No goals"} />
         <Stat label="Overdue goals" value={String(data.overdueGoals)} />
-        <Stat label="Blocked goals" value={String(data.blockedGoals)} />
+        <Stat label="Goals on hold" value={String(data.blockedGoals)} />
       </div>
 
       <Panel title="Department progress">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="text-xs text-muted uppercase"><tr><th className="py-2">Department</th><th>Projects</th><th>Planned</th><th>Completed</th><th>Blocked</th><th>Overdue</th><th>Completion</th></tr></thead>
+            <thead className="text-xs text-muted uppercase"><tr><th className="py-2">Department</th><th>Projects</th><th>Planned</th><th>Completed</th><th>On hold</th><th>Overdue</th><th>Completion</th></tr></thead>
             <tbody>
               {data.departments.map((department) => (
                 <tr key={department.departmentId} className="border-t border-line">
@@ -134,14 +134,14 @@ export function OrganizationPage() {
       <div className="grid gap-4 xl:grid-cols-3">
         <AlertList title="Overdue" rows={data.overdue} />
         <AlertList title="Due in the next 7 days" rows={data.upcoming} />
-        <AlertList title="Blocked goals" rows={data.blockers} />
+        <AlertList title="Goals on hold" rows={data.blockers} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Panel title="Workload">
           {data.workload.length === 0 ? <div className="text-sm text-muted">No goals match these filters.</div> : (
             <table className="w-full text-left text-sm">
-              <thead className="text-xs text-muted uppercase"><tr><th className="py-2">Employee</th><th>Department</th><th>Goals</th><th>Done</th><th>Blocked</th></tr></thead>
+              <thead className="text-xs text-muted uppercase"><tr><th className="py-2">Employee</th><th>Department</th><th>Goals</th><th>Done</th><th>On hold</th></tr></thead>
               <tbody>
                 {data.workload.map((row) => (
                   <tr key={row.userId} className="border-t border-line">

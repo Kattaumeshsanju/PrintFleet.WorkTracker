@@ -38,7 +38,7 @@ export function EmployeePage() {
       } />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Panel><div className="text-xs text-muted uppercase">Planned / completed</div><div className="font-display text-2xl font-semibold">{data.completed} / {data.plannedTasks}</div></Panel>
-        <Panel><div className="text-xs text-muted uppercase">In progress / blocked</div><div className="font-display text-2xl font-semibold">{data.inProgress} / {data.blocked}</div></Panel>
+        <Panel><div className="text-xs text-muted uppercase">In progress / on hold</div><div className="font-display text-2xl font-semibold">{data.inProgress} / {data.blocked}</div></Panel>
         <Panel><div className="text-xs text-muted uppercase">Planned hours</div><div className="font-display text-2xl font-semibold">{formatHours(data.plannedHours)}</div></Panel>
         <Panel><div className="text-xs text-muted uppercase">Actual hours</div><div className="font-display text-2xl font-semibold">{formatHours(data.actualHours)}</div></Panel>
       </div>
@@ -70,7 +70,7 @@ export function EmployeePage() {
       </Panel>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Completed work">{data.completedWork.length === 0 ? <div className="text-sm text-muted">Nothing completed yet.</div> : data.completedWork.map((task) => <div key={task.id} className="py-1 text-sm">{task.title}</div>)}</Panel>
-        <Panel title="Blocked work">{data.blockedWork.length === 0 ? <div className="text-sm text-muted">No blocked tasks.</div> : data.blockedWork.map((task) => <div key={task.id} className="py-1 text-sm">{task.title}{task.remarks ? ` — ${task.remarks}` : ""}</div>)}</Panel>
+        <Panel title="Work on hold">{data.blockedWork.length === 0 ? <div className="text-sm text-muted">No tasks on hold.</div> : data.blockedWork.map((task) => <div key={task.id} className="py-1 text-sm">{task.title}{task.remarks ? ` — ${task.remarks}` : ""}</div>)}</Panel>
       </div>
       <Panel title="Recent daily timeline">
         {data.recentEntries.slice(0, 8).map((entry) => (

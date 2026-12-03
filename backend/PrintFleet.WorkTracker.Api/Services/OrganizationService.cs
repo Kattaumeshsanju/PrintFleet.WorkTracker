@@ -112,7 +112,7 @@ public class OrganizationService : IOrganizationService
                 var pastTarget = project.EndDate is DateOnly end && end < today && project.Status is ProjectStatuses.Active or ProjectStatuses.OnHold;
                 var reasons = new List<string>();
                 if (pastTarget) reasons.Add("Past target date");
-                if (blocked > 0) reasons.Add($"{blocked} blocked goal{(blocked == 1 ? "" : "s")}");
+                if (blocked > 0) reasons.Add($"{blocked} goal{(blocked == 1 ? "" : "s")} on hold");
                 if (overdue > 0) reasons.Add($"{overdue} overdue goal{(overdue == 1 ? "" : "s")}");
                 var progressRate = WorkRecords.PlanCompletion(activeGoals.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours)));
                 var progress = progressRate is null ? 0 : (int)Math.Round(progressRate.Value, MidpointRounding.AwayFromZero);
@@ -186,7 +186,7 @@ public class OrganizationService : IOrganizationService
         foreach (var goal in visible.Where(x => ExecutiveMetrics.IsOverdue(x.Status, x.PlannedEndDate, today)))
             risks.Add(Risk("OverdueGoal", "High", goal, "Overdue"));
         foreach (var goal in visible.Where(x => x.Status == TaskStatuses.Blocked))
-            risks.Add(Risk("Blocked", "High", goal, goal.Remarks ?? "Blocked"));
+            risks.Add(Risk("Blocked", "High", goal, goal.Remarks ?? "On hold"));
         foreach (var goal in visible.Where(x => TaskStatuses.Open.Contains(x.Status) && ExecutiveMetrics.IsStale(x.UpdatedAt, DateTime.UtcNow, staleDays)))
             risks.Add(Risk("StaleProgress", "Medium", goal, $"No progress update in {staleDays} days"));
         foreach (var project in projectRows.Where(x => x.EndDate is DateOnly end && end < today && x.Status is ProjectStatuses.Active or ProjectStatuses.OnHold))
@@ -231,7 +231,7 @@ public class OrganizationService : IOrganizationService
             CompletionChange = completion is decimal current && previousRate is decimal prior ? current - prior : null,
             StaleProgressDays = staleDays,
             GeneratedAt = DateTime.UtcNow,
-            ProgressRule = "Plan completion is the share of estimated hours marked done. Each goal contributes its done percentage times its estimated hours. A completed goal counts as 100%, and cancelled goals are left out. Logged time does not change it. A project is at risk only when it is active or on hold and it is past its target date, has a blocked goal, or has an overdue goal.",
+            ProgressRule = "Plan completion is the share of estimated hours marked done. Each goal contributes its done percentage times its estimated hours. A completed goal counts as 100%, and cancelled goals are left out. Logged time does not change it. A project is at risk only when it is active or on hold and it is past its target date, has a goal on hold, or has an overdue goal.",
             OverdueGoals = visible.Count(x => ExecutiveMetrics.IsOverdue(x.Status, x.PlannedEndDate, today)),
             BlockedGoals = visible.Count(x => x.Status == TaskStatuses.Blocked),
             Departments = departmentRows,

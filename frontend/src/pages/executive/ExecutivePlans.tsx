@@ -49,7 +49,7 @@ export function ExecutivePlans() {
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Planned vs completed</div><div className="mt-1 font-display text-2xl">{data.completedGoals} / {data.plannedGoals}</div></div>
         <div className="rounded-2xl border border-line bg-card p-4"><Meter value={data.completionPercent} ready={data.hasGoals} caption="Goal completion" /></div>
-        <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Overdue or blocked</div><div className="mt-1 font-display text-2xl">{data.overdueGoals} / {data.blockedGoals}</div></div>
+        <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Overdue or on hold</div><div className="mt-1 font-display text-2xl">{data.overdueGoals} / {data.blockedGoals}</div></div>
       </div>
       {planError ? <p className="text-sm text-rose-800">{planError}</p> : null}
       {data.departments.filter((department) => !period.departmentId || department.departmentId === period.departmentId).map((department) => (

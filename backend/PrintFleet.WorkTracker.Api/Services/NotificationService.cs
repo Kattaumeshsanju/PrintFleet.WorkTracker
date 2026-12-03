@@ -83,7 +83,7 @@ public class NotificationService : INotificationService
         if (overdue > 0)
             notes.Add(new NotificationDto { Severity = "critical", Title = "Overdue goals", Message = $"{overdue} open goal{(overdue == 1 ? "" : "s")} are past their target date.", Href = "/executive/risks" });
         if (blocked > 0)
-            notes.Add(new NotificationDto { Severity = "warning", Title = "Blocked goals", Message = $"{blocked} goal{(blocked == 1 ? "" : "s")} are blocked.", Href = "/executive/risks" });
+            notes.Add(new NotificationDto { Severity = "warning", Title = "Goals on hold", Message = $"{blocked} goal{(blocked == 1 ? " is" : "s are")} on hold.", Href = "/executive/risks" });
     }
 
     private async Task AddMemberNotes(List<NotificationDto> notes, DateOnly today, Guid userId, CancellationToken ct)
@@ -136,7 +136,7 @@ public class NotificationService : INotificationService
             notes.Add(new NotificationDto
             {
                 Severity = "warning",
-                Title = "Task blocked",
+                Title = "Task on hold",
                 Message = string.IsNullOrWhiteSpace(task.Remarks) ? task.Title : $"{task.Title}: {task.Remarks}",
                 Href = "/monthly-plan"
             });
@@ -234,7 +234,7 @@ public class NotificationService : INotificationService
             notes.Add(new NotificationDto
             {
                 Severity = "warning",
-                Title = "Blocked task",
+                Title = "Task on hold",
                 Message = $"{task.Sheet.User.Name}: {task.Title}",
                 Href = $"/team/{task.Sheet.UserId}"
             });

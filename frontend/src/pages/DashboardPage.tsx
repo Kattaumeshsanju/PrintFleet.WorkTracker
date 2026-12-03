@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { WorkEntryModal } from "../components/WorkEntryModal";
 import { Alert, Badge, Button, Loading, Panel, ProgressMeter, Segmented, Stat } from "../components/ui";
 import type { LucideIcon } from "lucide-react";
-import { ArrowUpRight, Bell, Building2, CalendarClock, ChartColumn, CheckCircle2, ClipboardList, Clock3, FolderKanban, Lightbulb, OctagonAlert, Plus, ShieldCheck, Sparkles, Target, Trophy, Users } from "lucide-react";
+import { ArrowUpRight, Bell, Building2, CalendarClock, ChartColumn, CheckCircle2, ClipboardList, Clock3, FolderKanban, Lightbulb, CirclePause, Plus, ShieldCheck, Sparkles, Target, Trophy, Users } from "lucide-react";
 import { DayTimeline, EntryList } from "../timeline/DayTimeline";
 import { api, errorText } from "../services/api";
 import { useToast } from "../components/ui";
@@ -111,14 +111,14 @@ export function DashboardPage() {
           <Stat label="Hours today" value={formatMinutes(team.totalMinutesToday)} icon={Clock3} tone="sky" />
           <Stat label="Open goals" value={String(team.openTasks)} icon={Target} tone="violet" />
           <Stat label="Completed this month" value={String(team.completedThisMonth)} icon={Trophy} tone="emerald" />
-          <Stat label="Blocked goals" value={String(team.blockedTasks)} icon={OctagonAlert} tone="rose" />
+          <Stat label="Goals on hold" value={String(team.blockedTasks)} icon={CirclePause} tone="amber" />
         </div>
       ) : lead && team ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Department members" value={String(team.memberCount)} icon={Users} tone="indigo" />
           <Stat label="Open goals" value={String(team.openTasks)} icon={Target} tone="violet" />
           <Stat label="Completed this month" value={String(team.completedThisMonth)} icon={Trophy} tone="emerald" />
-          <Stat label="Blocked goals" value={String(team.blockedTasks)} icon={OctagonAlert} tone="rose" />
+          <Stat label="Goals on hold" value={String(team.blockedTasks)} icon={CirclePause} tone="amber" />
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -199,7 +199,7 @@ export function DashboardPage() {
         <Panel title="My monthly progress">
           <ProgressMeter value={mine.month.plannedTasks === 0 ? null : mine.month.completionPercent} label="Share of planned hours marked done" />
           <div className="mt-4 grid grid-cols-3 gap-2">
-            {([["Planned tasks", mine.month.plannedTasks], ["Completed", mine.month.completed], ["In progress", mine.month.inProgress], ["Planned hours", mine.month.plannedHours], ["Actual hours", mine.month.actualHours], ["Blocked", mine.month.blocked]] as const).map(([text, value]) => (
+            {([["Planned tasks", mine.month.plannedTasks], ["Completed", mine.month.completed], ["In progress", mine.month.inProgress], ["Planned hours", mine.month.plannedHours], ["Actual hours", mine.month.actualHours], ["On hold", mine.month.blocked]] as const).map(([text, value]) => (
               <div key={text} className="rounded-xl bg-slate-50 px-3 py-2.5">
                 <div className="text-[11px] font-medium text-muted">{text}</div>
                 <div className="font-display text-lg font-bold tabular-nums">{value}</div>

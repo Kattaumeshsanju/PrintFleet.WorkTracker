@@ -269,7 +269,7 @@ public class DailyReminderService : BackgroundService
         var status = task.Status switch
         {
             TaskStatuses.InProgress => "In progress",
-            TaskStatuses.Blocked => "Blocked",
+            TaskStatuses.Blocked => "On hold",
             _ => "Planned"
         };
         return $"- {task.Title}{project} — {status} — {task.Priority} — {task.Start:dd MMM} to {task.End:dd MMM}";

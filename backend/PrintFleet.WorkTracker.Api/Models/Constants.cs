@@ -30,6 +30,21 @@ public static class TaskStatuses
     public static readonly string[] Open = [Planned, InProgress, Blocked];
 }
 
+/// <summary>
+/// The words people see for a stored status. "Blocked" is stored for goals and entries but shown as "On hold".
+/// </summary>
+public static class StatusText
+{
+    public static string Of(string? status) => status switch
+    {
+        TaskStatuses.Blocked => "On hold",
+        TaskStatuses.InProgress => "In progress",
+        "OnHold" => "On hold",
+        null => "",
+        _ => status
+    };
+}
+
 public static class EntryStatuses
 {
     public const string Completed = "Completed";

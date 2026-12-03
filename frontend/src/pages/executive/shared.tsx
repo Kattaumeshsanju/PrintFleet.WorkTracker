@@ -128,7 +128,7 @@ export function riskLabel(kind: string) {
   const names: Record<string, string> = {
     OverdueGoal: "Overdue goal",
     PastTarget: "Past target date",
-    Blocked: "Blocked",
+    Blocked: "On hold",
     MissingPlan: "Missing plan",
     StaleProgress: "No recent update",
   };

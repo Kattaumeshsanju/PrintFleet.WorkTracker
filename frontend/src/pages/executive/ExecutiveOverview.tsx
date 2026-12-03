@@ -70,7 +70,7 @@ export function ExecutiveOverview() {
           <h2 className="font-display text-lg font-semibold">Needs attention</h2>
           <Link className="text-sm font-semibold text-pine" to={period.href("/executive/risks")}>Risks and delays</Link>
         </div>
-        {attention.length === 0 ? <p className="text-sm text-muted">Nothing is overdue, blocked, or past its target date.</p> : (
+        {attention.length === 0 ? <p className="text-sm text-muted">Nothing is overdue, on hold, or past its target date.</p> : (
           <ul className="space-y-2 text-sm">
             {attention.map((risk, index) => (
               <li key={`${risk.kind}-${risk.title}-${index}`} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line py-2">
