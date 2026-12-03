@@ -767,6 +767,107 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                     b.ToTable("InitiativeMilestones");
                 });
 
+            modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.KpiDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AppliesTo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Measure")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("Target")
+                        .HasPrecision(6, 1)
+                        .HasColumnType("numeric(6,1)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Weight")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepartmentId", "IsActive");
+
+                    b.ToTable("KpiDefinitions");
+                });
+
+            modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.KpiRating", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("KpiDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RatedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Score")
+                        .HasPrecision(3, 1)
+                        .HasColumnType("numeric(3,1)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Year", "Month");
+
+                    b.HasIndex("KpiDefinitionId", "UserId", "Year", "Month")
+                        .IsUnique();
+
+                    b.ToTable("KpiRatings");
+                });
+
             modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.MonthlyAttendanceRegister", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1664,6 +1765,35 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.KpiDefinition", b =>
+                {
+                    b.HasOne("PrintFleet.WorkTracker.Api.Models.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Department");
+                });
+
+            modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.KpiRating", b =>
+                {
+                    b.HasOne("PrintFleet.WorkTracker.Api.Models.KpiDefinition", "KpiDefinition")
+                        .WithMany("Ratings")
+                        .HasForeignKey("KpiDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PrintFleet.WorkTracker.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("KpiDefinition");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.MonthlyTask", b =>
                 {
                     b.HasOne("PrintFleet.WorkTracker.Api.Models.Initiative", "Initiative")
@@ -1859,6 +1989,11 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                     b.Navigation("Milestones");
 
                     b.Navigation("Records");
+                });
+
+            modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.KpiDefinition", b =>
+                {
+                    b.Navigation("Ratings");
                 });
 
             modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.MonthlyTask", b =>

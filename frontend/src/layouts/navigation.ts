@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Building2, CalendarCheck, CalendarClock, ChartColumn, ClipboardList, FolderKanban, LayoutDashboard, Settings, Users } from "lucide-react";
+import { Building2, CalendarCheck, CalendarClock, ChartColumn, ClipboardList, FolderKanban, LayoutDashboard, Settings, Target, Users } from "lucide-react";
 import type { Role } from "../types";
 import { hasOverview, hasReports } from "../utils/format";
 
@@ -114,6 +114,17 @@ const navigation: NavSection[] = [
           { to: "/reports/team", label: "Department", roles: ["TeamLead"] },
           { to: "/reports/team", label: "Organization", roles: ["Admin"] },
           { to: "/executive/reports", label: "Organization", roles: ["CEO"], allow: (access) => hasReports(access) && access.role !== "Admin" },
+        ],
+      },
+      {
+        id: "kpis",
+        label: "KPIs",
+        icon: Target,
+        roles: ["Admin", "TeamLead", "TeamMember", "CEO"],
+        tabs: [
+          { to: "/kpis", label: "My scorecard", roles: ["TeamLead", "TeamMember"] },
+          { to: "/kpis/team", label: "Team scorecards", nest: true, roles: ["TeamLead", "Admin", "CEO"] },
+          { to: "/kpis/setup", label: "Setup", roles: ["TeamLead", "Admin", "CEO"] },
         ],
       },
     ],

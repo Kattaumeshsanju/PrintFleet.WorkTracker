@@ -1,0 +1,448 @@
+using Microsoft.EntityFrameworkCore;
+using PrintFleet.WorkTracker.Api.Authentication;
+using PrintFleet.WorkTracker.Api.Data;
+using PrintFleet.WorkTracker.Api.DTOs;
+using PrintFleet.WorkTracker.Api.Models;
+
+namespace PrintFleet.WorkTracker.Api.Services;
+
+public interface IKpiService
+{
+    Task<KpiSetupDto> SetupAsync(CancellationToken ct);
+    Task<KpiDefinitionDto> CreateAsync(SaveKpiRequest request, CancellationToken ct);
+    Task<KpiDefinitionDto> UpdateAsync(Guid id, SaveKpiRequest request, CancellationToken ct);
+    Task RemoveAsync(Guid id, CancellationToken ct);
+    Task<int> AddStarterSetAsync(CancellationToken ct);
+    Task<KpiScorecardDto> ScorecardAsync(Guid? userId, int year, int month, CancellationToken ct);
+    Task<KpiTeamDto> TeamAsync(int year, int month, Guid? departmentId, CancellationToken ct);
+    Task<KpiScorecardDto> RateAsync(SaveKpiRatingRequest request, CancellationToken ct);
+}
+
+public class KpiService : IKpiService
+{
+    private readonly AppDbContext _db;
+    private readonly ICurrentUser _current;
+    private readonly IDepartmentAccess _access;
+    private readonly IAuditService _audit;
+
+    public KpiService(AppDbContext db, ICurrentUser current, IDepartmentAccess access, IAuditService audit)
+    {
+        _db = db;
+        _current = current;
+        _access = access;
+        _audit = audit;
+    }
+
+    // ---- KPI setup ----
+
+    public async Task<KpiSetupDto> SetupAsync(CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        var query = _db.KpiDefinitions.AsNoTracking().Include(x => x.Department).Where(x => x.IsActive);
+        if (me.Role is not (Roles.Admin or Roles.Ceo) && !me.OrganizationReports)
+            query = query.Where(x => x.DepartmentId == null || x.DepartmentId == me.DepartmentId);
+        var rows = await query.ToListAsync(ct);
+
+        var departments = new List<DepartmentOptionDto>();
+        if (me.Role == Roles.Admin)
+            departments = await _db.Departments.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name)
+                .Select(x => new DepartmentOptionDto { Id = x.Id, Name = x.Name }).ToListAsync(ct);
+        else if (me.Role == Roles.TeamLead && me.DepartmentId is Guid mine)
+            departments = await _db.Departments.AsNoTracking().Where(x => x.Id == mine)
+                .Select(x => new DepartmentOptionDto { Id = x.Id, Name = x.Name }).ToListAsync(ct);
+
+        return new KpiSetupDto
+        {
+            Kpis = Order(rows).Select(x => Map(x, me)).ToList(),
+            Departments = departments,
+            CanManageOrganization = me.Role == Roles.Admin
+        };
+    }
+
+    public async Task<KpiDefinitionDto> CreateAsync(SaveKpiRequest request, CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        var departmentId = request.DepartmentId == Guid.Empty ? null : request.DepartmentId;
+        await EnsureCanManageAsync(me, departmentId, ct);
+        var values = Validate(request);
+        var order = await _db.KpiDefinitions.Where(x => x.DepartmentId == departmentId).Select(x => (int?)x.DisplayOrder).MaxAsync(ct) ?? 0;
+        var now = DateTime.UtcNow;
+        var kpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            Name = values.Name,
+            Description = values.Description,
+            Measure = values.Measure,
+            AppliesTo = values.AppliesTo,
+            Target = values.Target,
+            Weight = values.Weight,
+            IsActive = true,
+            DisplayOrder = order + 1,
+            CreatedById = _current.UserId,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        _db.KpiDefinitions.Add(kpi);
+        _audit.Stage(AuditActions.Created, "Kpi", kpi.Id, $"Created KPI {kpi.Name}");
+        await _db.SaveChangesAsync(ct);
+        if (departmentId is Guid id) kpi.Department = await _db.Departments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        return Map(kpi, me);
+    }
+
+    public async Task<KpiDefinitionDto> UpdateAsync(Guid id, SaveKpiRequest request, CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        var kpi = await FindAsync(id, ct);
+        await EnsureCanManageAsync(me, kpi.DepartmentId, ct);
+        var values = Validate(request);
+        if (kpi.Measure != values.Measure && KpiRules.IsRating(kpi.Measure) != KpiRules.IsRating(values.Measure)
+            && await _db.KpiRatings.AnyAsync(x => x.KpiDefinitionId == id, ct))
+            throw new AppException("This KPI already has ratings, so it cannot switch between a rating and a measured value. Remove it and add a new one instead.", StatusCodes.Status409Conflict);
+        kpi.Name = values.Name;
+        kpi.Description = values.Description;
+        kpi.Measure = values.Measure;
+        kpi.AppliesTo = values.AppliesTo;
+        kpi.Target = values.Target;
+        kpi.Weight = values.Weight;
+        kpi.UpdatedAt = DateTime.UtcNow;
+        _audit.Stage(AuditActions.Updated, "Kpi", kpi.Id, $"Updated KPI {kpi.Name}");
+        await _db.SaveChangesAsync(ct);
+        return Map(kpi, me);
+    }
+
+    public async Task RemoveAsync(Guid id, CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        var kpi = await FindAsync(id, ct);
+        await EnsureCanManageAsync(me, kpi.DepartmentId, ct);
+        // Kept (inactive) so past ratings keep their KPI.
+        kpi.IsActive = false;
+        kpi.UpdatedAt = DateTime.UtcNow;
+        _audit.Stage(AuditActions.Updated, "Kpi", kpi.Id, $"Removed KPI {kpi.Name}");
+        await _db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Adds a starting set of organization-wide KPIs. Admin only, and only while there are none.</summary>
+    public async Task<int> AddStarterSetAsync(CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        if (me.Role != Roles.Admin)
+            throw new AppException("Only the Admin can add organization-wide KPIs.", StatusCodes.Status403Forbidden);
+        if (await _db.KpiDefinitions.AnyAsync(x => x.IsActive && x.DepartmentId == null, ct))
+            throw new AppException("Organization-wide KPIs already exist.", StatusCodes.Status409Conflict);
+
+        var now = DateTime.UtcNow;
+        var order = 0;
+        KpiDefinition Make(string name, string description, string measure, decimal target, int weight) => new()
+        {
+            Id = Guid.NewGuid(),
+            Name = name,
+            Description = description,
+            Measure = measure,
+            AppliesTo = KpiAppliesTo.Everyone,
+            Target = target,
+            Weight = weight,
+            IsActive = true,
+            DisplayOrder = ++order,
+            CreatedById = _current.UserId,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        var set = new[]
+        {
+            Make("Plan completion", "How much of the month's plan was completed, weighted by estimated hours.", KpiMeasures.PlanCompletion, 85, 30),
+            Make("On-time delivery", "Goals finished on or before their planned end date.", KpiMeasures.OnTimeDelivery, 80, 20),
+            Make("Daily updates on time", "Working days that were submitted.", KpiMeasures.UpdateCompliance, 95, 10),
+            Make("Quality of work", "Team lead's rating: accuracy, first-time-right work, little rework.", KpiMeasures.Rating, 4, 25),
+            Make("Teamwork and initiative", "Team lead's rating: helps others, raises ideas, takes ownership.", KpiMeasures.Rating, 4, 15),
+        };
+        _db.KpiDefinitions.AddRange(set);
+        _audit.Stage(AuditActions.Created, "Kpi", null, "Added the starter KPI set");
+        await _db.SaveChangesAsync(ct);
+        return set.Length;
+    }
+
+    // ---- Scorecards ----
+
+    public async Task<KpiScorecardDto> ScorecardAsync(Guid? userId, int year, int month, CancellationToken ct)
+    {
+        EnsureMonth(year, month);
+        var me = await MeAsync(ct);
+        var targetId = userId is Guid id && id != Guid.Empty ? id : _current.UserId;
+        var person = await _db.Users.AsNoTracking().Include(x => x.Department).FirstOrDefaultAsync(x => x.Id == targetId, ct)
+            ?? throw new AppException("Employee was not found.", StatusCodes.Status404NotFound);
+        if (!KpiRules.CanView(_current.UserId, me.Role, me.DepartmentId, me.OrganizationReports, person.Id, person.DepartmentId))
+            throw new AppException("You cannot see this person's scorecard.", StatusCodes.Status403Forbidden);
+        if (!KpiRules.IsScored(person.Role))
+            throw new AppException("Scorecards are for employees and team leads.");
+        return (await BuildAsync([person], year, month, me, ct)).Single();
+    }
+
+    public async Task<KpiTeamDto> TeamAsync(int year, int month, Guid? departmentId, CancellationToken ct)
+    {
+        EnsureMonth(year, month);
+        var me = await MeAsync(ct);
+        var query = _db.Users.AsNoTracking().Include(x => x.Department)
+            .Where(x => x.IsActive && (x.Role == Roles.TeamMember || x.Role == Roles.TeamLead) && x.Id != _current.UserId);
+        if (me.Role is Roles.Admin or Roles.Ceo || me.OrganizationReports)
+        {
+            if (departmentId is Guid id && id != Guid.Empty) query = query.Where(x => x.DepartmentId == id);
+        }
+        else if (me.Role == Roles.TeamLead && me.DepartmentId is Guid mine)
+            query = query.Where(x => x.DepartmentId == mine);
+        else
+            throw new AppException("Only team leads and the organization can see team scorecards.", StatusCodes.Status403Forbidden);
+
+        var people = await query.OrderBy(x => x.Name).ToListAsync(ct);
+        var rows = await BuildAsync(people, year, month, me, ct);
+        var scored = rows.Where(x => x.Score is not null).Select(x => x.Score!.Value).ToList();
+        return new KpiTeamDto
+        {
+            Year = year,
+            Month = month,
+            AverageScore = scored.Count == 0 ? null : Math.Round(scored.Average(), 1, MidpointRounding.AwayFromZero),
+            Rows = rows
+        };
+    }
+
+    public async Task<KpiScorecardDto> RateAsync(SaveKpiRatingRequest request, CancellationToken ct)
+    {
+        EnsureMonth(request.Year, request.Month);
+        if (new DateOnly(request.Year, request.Month, 1) > DateOnly.FromDateTime(DateTime.Today))
+            throw new AppException("You can rate a month once it has started.");
+        if (request.Score < KpiRules.MinRating || request.Score > KpiRules.MaxRating)
+            throw new AppException("Give a rating from 1 to 5.");
+        var comment = WorkMetrics.Clean(request.Comment);
+        if (comment?.Length > 1000) throw new AppException("Keep the comment under 1000 characters.");
+
+        var me = await MeAsync(ct);
+        var person = await _db.Users.AsNoTracking().Include(x => x.Department).FirstOrDefaultAsync(x => x.Id == request.UserId, ct)
+            ?? throw new AppException("Employee was not found.", StatusCodes.Status404NotFound);
+        if (!KpiRules.CanRate(_current.UserId, me.Role, me.DepartmentId, person.Id, person.Role, person.DepartmentId))
+            throw new AppException(person.Id == _current.UserId
+                ? "You cannot rate yourself."
+                : "Team leads rate the employees in their own department; the Admin rates team leads.", StatusCodes.Status403Forbidden);
+        var kpi = await FindAsync(request.KpiId, ct);
+        if (!KpiRules.IsRating(kpi.Measure) || !KpiRules.AppliesTo(kpi, person.Role, person.DepartmentId))
+            throw new AppException("That KPI is not rated for this person.");
+
+        var rating = await _db.KpiRatings.FirstOrDefaultAsync(x => x.KpiDefinitionId == kpi.Id && x.UserId == person.Id && x.Year == request.Year && x.Month == request.Month, ct);
+        if (rating is null)
+        {
+            rating = new KpiRating { Id = Guid.NewGuid(), KpiDefinitionId = kpi.Id, UserId = person.Id, Year = request.Year, Month = request.Month };
+            _db.KpiRatings.Add(rating);
+        }
+        rating.Score = Math.Round(request.Score, 1, MidpointRounding.AwayFromZero);
+        rating.Comment = comment;
+        rating.RatedById = _current.UserId;
+        rating.RatedAt = DateTime.UtcNow;
+        _audit.Stage(AuditActions.Updated, "KpiRating", rating.Id, $"Rated {person.Name} {rating.Score}/5 on {kpi.Name} for {ReportService.MonthName(request.Year, request.Month)}");
+        await _db.SaveChangesAsync(ct);
+        return (await BuildAsync([person], request.Year, request.Month, me, ct)).Single();
+    }
+
+    private async Task<List<KpiScorecardDto>> BuildAsync(IReadOnlyList<User> people, int year, int month, Viewer me, CancellationToken ct)
+    {
+        if (people.Count == 0) return [];
+        var userIds = people.Select(x => x.Id).ToArray();
+        var departmentIds = people.Select(x => x.DepartmentId).Distinct().ToList();
+        var kpis = Order(await _db.KpiDefinitions.AsNoTracking()
+            .Where(x => x.IsActive && (x.DepartmentId == null || departmentIds.Contains(x.DepartmentId)))
+            .ToListAsync(ct)).ToList();
+
+        var start = new DateOnly(year, month, 1);
+        var end = start.AddMonths(1);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var asOf = end.AddDays(-1) < today ? end.AddDays(-1) : today;
+        var started = start <= today;
+
+        var goals = await _db.MonthlyTasks.AsNoTracking()
+            .Where(x => userIds.Contains(x.Sheet.UserId) && x.Sheet.Year == year && x.Sheet.Month == month)
+            .Select(x => new { x.Sheet.UserId, x.Status, x.ProgressPercent, x.EstimatedHours, x.PlannedEndDate, x.ActualEndDate })
+            .ToListAsync(ct);
+        var goalsByUser = goals.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.ToList());
+
+        var minutes = await _db.DailyWorkEntries.AsNoTracking()
+            .Where(x => userIds.Contains(x.UserId) && x.WorkDate >= start && x.WorkDate < end)
+            .GroupBy(x => new { x.UserId, x.WorkDate })
+            .Select(g => new { g.Key.UserId, g.Key.WorkDate, Minutes = g.Sum(x => x.DurationMinutes) })
+            .ToListAsync(ct);
+        var minutesByUser = minutes.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.ToDictionary(x => x.WorkDate, x => x.Minutes));
+
+        var submissions = await _db.DailySubmissions.AsNoTracking()
+            .Where(x => userIds.Contains(x.UserId) && x.WorkDate >= start && x.WorkDate < end)
+            .Select(x => new { x.UserId, x.WorkDate, x.Status, x.DayType })
+            .ToListAsync(ct);
+        var marksByUser = submissions.GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.WorkDate, x => new ReportService.DayMark(x.Status, x.DayType)));
+        var away = await DayMarks.FromAttendanceAsync(_db, userIds, start, end, ct);
+        foreach (var ((userId, date), type) in away)
+        {
+            if (!marksByUser.TryGetValue(userId, out var userMarks)) marksByUser[userId] = userMarks = [];
+            userMarks[date] = userMarks.TryGetValue(date, out var found)
+                ? found with { DayType = found.DayType ?? type }
+                : new ReportService.DayMark(SubmissionStatuses.Pending, type);
+        }
+        var calendar = await WorkCalendarSet.LoadAsync(_db, start, end, ct);
+        var elapsed = ReportService.ElapsedDays(year, month);
+
+        var ratings = await _db.KpiRatings.AsNoTracking()
+            .Where(x => userIds.Contains(x.UserId) && x.Year == year && x.Month == month)
+            .ToListAsync(ct);
+        var raterIds = ratings.Select(x => x.RatedById).Distinct().ToList();
+        var raters = await _db.Users.AsNoTracking().Where(x => raterIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+
+        var cards = new List<KpiScorecardDto>();
+        foreach (var person in people)
+        {
+            var mine = goalsByUser.GetValueOrDefault(person.Id) ?? [];
+            minutesByUser.TryGetValue(person.Id, out var dayMinutes);
+            marksByUser.TryGetValue(person.Id, out var marks);
+            var days = ReportService.ScoreDays(elapsed, dayMinutes, marks, calendar, person.DepartmentId);
+            var loggedHours = WorkMetrics.Hours(dayMinutes?.Values.Sum() ?? 0);
+            var counted = mine.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).ToList();
+            var plannedHours = counted.Sum(x => x.EstimatedHours);
+            var onTime = KpiRules.OnTime(mine.Select(x => (x.Status, x.PlannedEndDate, x.ActualEndDate)), asOf);
+
+            var items = new List<KpiScoreItemDto>();
+            foreach (var kpi in kpis.Where(x => KpiRules.AppliesTo(x, person.Role, person.DepartmentId)))
+            {
+                decimal? actual = null;
+                string? basis = null;
+                KpiRating? rating = null;
+                switch (kpi.Measure)
+                {
+                    case KpiMeasures.PlanCompletion:
+                        actual = started ? WorkRecords.PlanCompletion(mine.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours))) : null;
+                        basis = counted.Count == 0 ? "No goals in the plan" : $"{counted.Count(x => x.Status == TaskStatuses.Completed)} of {counted.Count} goals completed";
+                        break;
+                    case KpiMeasures.OnTimeDelivery:
+                        actual = started ? onTime.Percent : null;
+                        basis = onTime.Due == 0 ? "No goals due yet" : $"{onTime.OnTime} of {onTime.Due} goals on time";
+                        break;
+                    case KpiMeasures.HoursAttainment:
+                        actual = started ? KpiRules.Rate(loggedHours, plannedHours) : null;
+                        basis = plannedHours == 0 ? "No planned hours" : $"{loggedHours:0.#}h logged of {plannedHours:0.#}h planned";
+                        break;
+                    case KpiMeasures.Utilization:
+                        actual = KpiRules.Rate(loggedHours, days.Available * ReportService.ExpectedHoursPerDay);
+                        basis = days.Available == 0 ? "No working days yet" : $"{loggedHours:0.#}h logged over {days.Available} working days";
+                        break;
+                    case KpiMeasures.UpdateCompliance:
+                        actual = KpiRules.Rate(days.Submitted, days.Available);
+                        basis = days.Available == 0 ? "No working days yet" : $"{days.Submitted} of {days.Available} working days submitted";
+                        break;
+                    case KpiMeasures.Rating:
+                        rating = ratings.FirstOrDefault(x => x.KpiDefinitionId == kpi.Id && x.UserId == person.Id);
+                        actual = rating?.Score;
+                        basis = rating is null ? "Not rated yet" : null;
+                        break;
+                }
+                items.Add(new KpiScoreItemDto
+                {
+                    KpiId = kpi.Id,
+                    Name = kpi.Name,
+                    Description = kpi.Description,
+                    Measure = kpi.Measure,
+                    Unit = KpiRules.Unit(kpi.Measure),
+                    OrganizationWide = kpi.DepartmentId is null,
+                    Target = kpi.Target,
+                    Weight = kpi.Weight,
+                    Actual = actual,
+                    Achievement = KpiRules.Achievement(actual, kpi.Target),
+                    Basis = basis,
+                    Comment = rating?.Comment,
+                    RatedByName = rating is null ? null : raters.GetValueOrDefault(rating.RatedById),
+                    RatedAt = rating?.RatedAt
+                });
+            }
+
+            var score = KpiRules.Score(items.Select(x => (x.Weight, x.Achievement)));
+            cards.Add(new KpiScorecardDto
+            {
+                UserId = person.Id,
+                Name = person.Name,
+                JobTitle = person.JobTitle,
+                Role = person.Role,
+                DepartmentName = person.Department?.Name,
+                Year = year,
+                Month = month,
+                Score = score,
+                Band = KpiRules.Band(score),
+                WeightTotal = items.Sum(x => x.Weight),
+                RatingsDue = items.Count(x => x.Measure == KpiMeasures.Rating),
+                RatingsGiven = items.Count(x => x.Measure == KpiMeasures.Rating && x.Actual is not null),
+                CanRate = started && KpiRules.CanRate(_current.UserId, me.Role, me.DepartmentId, person.Id, person.Role, person.DepartmentId),
+                Items = items
+            });
+        }
+        return cards;
+    }
+
+    // ---- Helpers ----
+
+    private sealed record Viewer(string Role, Guid? DepartmentId, bool OrganizationReports);
+
+    private async Task<Viewer> MeAsync(CancellationToken ct)
+    {
+        var role = await _db.Users.AsNoTracking().Where(x => x.Id == _current.UserId).Select(x => x.Role).FirstOrDefaultAsync(ct)
+            ?? throw new AppException("Your account was not found.", StatusCodes.Status401Unauthorized);
+        return new Viewer(role, await _access.MyDepartmentAsync(ct), await _access.CanViewOrganizationReportsAsync(ct));
+    }
+
+    private async Task EnsureCanManageAsync(Viewer me, Guid? departmentId, CancellationToken ct)
+    {
+        if (!KpiRules.CanManage(me.Role, me.DepartmentId, departmentId))
+            throw new AppException(me.Role == Roles.TeamLead
+                ? "Team leads set KPIs for their own department. Organization-wide KPIs are set by the Admin."
+                : "Only the Admin and team leads can set KPIs.", StatusCodes.Status403Forbidden);
+        if (departmentId is Guid id && !await _db.Departments.AnyAsync(x => x.Id == id, ct))
+            throw new AppException("Department was not found.", StatusCodes.Status404NotFound);
+    }
+
+    private async Task<KpiDefinition> FindAsync(Guid id, CancellationToken ct)
+        => await _db.KpiDefinitions.Include(x => x.Department).FirstOrDefaultAsync(x => x.Id == id && x.IsActive, ct)
+           ?? throw new AppException("KPI was not found.", StatusCodes.Status404NotFound);
+
+    private static (string Name, string? Description, string Measure, string AppliesTo, decimal Target, int Weight) Validate(SaveKpiRequest request)
+    {
+        var name = request.Name?.Trim() ?? "";
+        if (name.Length == 0) throw new AppException("Enter a KPI name.");
+        if (name.Length > 120) throw new AppException("Keep the KPI name under 120 characters.");
+        var description = WorkMetrics.Clean(request.Description);
+        if (description?.Length > 500) throw new AppException("Keep the description under 500 characters.");
+        WorkMetrics.RequireOneOf(request.Measure, KpiMeasures.All, "Choose what this KPI measures.");
+        WorkMetrics.RequireOneOf(request.AppliesTo, KpiAppliesTo.All, "Choose who this KPI applies to.");
+        var (min, max) = KpiRules.TargetRange(request.Measure);
+        if (request.Target < min || request.Target > max)
+            throw new AppException(KpiRules.IsRating(request.Measure) ? "Set a target rating from 1 to 5." : "Set a target from 1% to 100%.");
+        if (request.Weight is < 1 or > 100) throw new AppException("Set a weight from 1 to 100.");
+        return (name, description, request.Measure, request.AppliesTo, Math.Round(request.Target, 1, MidpointRounding.AwayFromZero), request.Weight);
+    }
+
+    private static void EnsureMonth(int year, int month)
+    {
+        if (month is < 1 or > 12) throw new AppException("Month must be between 1 and 12.");
+        if (year is < 2000 or > 2100) throw new AppException("Choose a valid year.");
+    }
+
+    private static IEnumerable<KpiDefinition> Order(IEnumerable<KpiDefinition> rows)
+        => rows.OrderBy(x => x.DepartmentId is null ? 0 : 1).ThenBy(x => x.Department?.Name).ThenBy(x => x.DisplayOrder).ThenBy(x => x.Name);
+
+    private static KpiDefinitionDto Map(KpiDefinition kpi, Viewer me) => new()
+    {
+        Id = kpi.Id,
+        DepartmentId = kpi.DepartmentId,
+        DepartmentName = kpi.DepartmentId is null ? "All departments" : kpi.Department?.Name ?? "",
+        Name = kpi.Name,
+        Description = kpi.Description,
+        Measure = kpi.Measure,
+        Unit = KpiRules.Unit(kpi.Measure),
+        AppliesTo = kpi.AppliesTo,
+        Target = kpi.Target,
+        Weight = kpi.Weight,
+        DisplayOrder = kpi.DisplayOrder,
+        CanEdit = KpiRules.CanManage(me.Role, me.DepartmentId, kpi.DepartmentId)
+    };
+}

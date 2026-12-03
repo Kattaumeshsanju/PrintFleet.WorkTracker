@@ -257,10 +257,10 @@ public class ReportService : IReportService
     public static string MonthName(int year, int month)
         => new DateOnly(year, month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
 
-    private const decimal ExpectedHoursPerDay = 8m;
+    internal const decimal ExpectedHoursPerDay = 8m;
     private const int LowHoursMinutes = 360;
 
-    private static List<DateOnly> ElapsedDays(int year, int month)
+    internal static List<DateOnly> ElapsedDays(int year, int month)
     {
         var start = new DateOnly(year, month, 1);
         var last = start.AddMonths(1).AddDays(-1);
