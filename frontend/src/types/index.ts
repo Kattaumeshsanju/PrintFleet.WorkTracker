@@ -587,3 +587,68 @@ export type TeamNotice = {
   failedRecipients: string[];
   canRetry: boolean;
 };
+
+export type KpiMeasure = "PlanCompletion" | "OnTimeDelivery" | "HoursAttainment" | "Utilization" | "UpdateCompliance" | "Rating";
+export type KpiAppliesTo = "Everyone" | "TeamMember" | "TeamLead";
+
+export type KpiDefinition = {
+  id: string;
+  departmentId: string | null;
+  departmentName: string;
+  name: string;
+  description?: string | null;
+  measure: KpiMeasure;
+  unit: "Percent" | "Rating";
+  appliesTo: KpiAppliesTo;
+  target: number;
+  weight: number;
+  displayOrder: number;
+  canEdit: boolean;
+};
+
+export type KpiSetup = {
+  kpis: KpiDefinition[];
+  departments: { id: string; name: string }[];
+  canManageOrganization: boolean;
+};
+
+export type KpiScoreItem = {
+  kpiId: string;
+  name: string;
+  description?: string | null;
+  measure: KpiMeasure;
+  unit: "Percent" | "Rating";
+  organizationWide: boolean;
+  target: number;
+  weight: number;
+  actual: number | null;
+  achievement: number | null;
+  basis?: string | null;
+  comment?: string | null;
+  ratedByName?: string | null;
+  ratedAt?: string | null;
+};
+
+export type KpiScorecard = {
+  userId: string;
+  name: string;
+  jobTitle?: string | null;
+  role: Role;
+  departmentName?: string | null;
+  year: number;
+  month: number;
+  score: number | null;
+  band: string | null;
+  weightTotal: number;
+  ratingsDue: number;
+  ratingsGiven: number;
+  canRate: boolean;
+  items: KpiScoreItem[];
+};
+
+export type KpiTeam = {
+  year: number;
+  month: number;
+  averageScore: number | null;
+  rows: KpiScorecard[];
+};

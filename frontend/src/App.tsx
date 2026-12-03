@@ -36,6 +36,10 @@ const DepartmentsPage = lazy(() => import("./pages/DepartmentsPage").then((modul
 const OrganizationAccessPage = lazy(() => import("./pages/OrganizationAccessPage").then((module) => ({ default: module.OrganizationAccessPage })));
 const TeamTodayPage = lazy(() => import("./pages/TeamTodayPage").then((module) => ({ default: module.TeamTodayPage })));
 const ReminderSettingsPage = lazy(() => import("./pages/ReminderSettingsPage").then((module) => ({ default: module.ReminderSettingsPage })));
+const MyScorecardPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.MyScorecardPage })));
+const TeamScorecardsPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.TeamScorecardsPage })));
+const PersonScorecardPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.PersonScorecardPage })));
+const KpiSetupPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.KpiSetupPage })));
 const AttendancePage = lazy(() => import("./pages/AttendancePage").then((module) => ({ default: module.AttendancePage })));
 
 function RequireAuth() {
@@ -120,11 +124,15 @@ export default function App() {
           <Route element={<RequireLead />}>
             <Route path="team" element={<TeamPage />} />
           </Route>
+          <Route path="kpis" element={<MyScorecardPage />} />
           <Route element={<RequireReviewer />}>
             <Route path="team/:userId" element={<EmployeePage />} />
+            <Route path="kpis/setup" element={<KpiSetupPage />} />
           </Route>
           <Route element={<RequireTeamReports />}>
             <Route path="reports/team" element={<TeamReportPage />} />
+            <Route path="kpis/team" element={<TeamScorecardsPage />} />
+            <Route path="kpis/team/:userId" element={<PersonScorecardPage />} />
           </Route>
           <Route element={<RequireOverview />}>
             <Route path="organization" element={<OrganizationPage />} />

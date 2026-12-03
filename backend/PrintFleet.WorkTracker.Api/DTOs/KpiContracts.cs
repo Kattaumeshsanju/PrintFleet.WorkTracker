@@ -1,0 +1,100 @@
+namespace PrintFleet.WorkTracker.Api.DTOs;
+
+public class KpiDefinitionDto
+{
+    public Guid Id { get; set; }
+    public Guid? DepartmentId { get; set; }
+    public string DepartmentName { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string Measure { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public string AppliesTo { get; set; } = "";
+    public decimal Target { get; set; }
+    public int Weight { get; set; }
+    public int DisplayOrder { get; set; }
+    public bool CanEdit { get; set; }
+}
+
+public class KpiSetupDto
+{
+    public List<KpiDefinitionDto> Kpis { get; set; } = [];
+    /// <summary>Departments this person can add KPIs to. Empty for read-only viewers.</summary>
+    public List<DepartmentOptionDto> Departments { get; set; } = [];
+    /// <summary>True when this person may add organization-wide KPIs (the Admin).</summary>
+    public bool CanManageOrganization { get; set; }
+}
+
+public class DepartmentOptionDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public class SaveKpiRequest
+{
+    public Guid? DepartmentId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string Measure { get; set; } = "";
+    public string AppliesTo { get; set; } = "";
+    public decimal Target { get; set; }
+    public int Weight { get; set; }
+}
+
+public class SaveKpiRatingRequest
+{
+    public Guid UserId { get; set; }
+    public Guid KpiId { get; set; }
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public decimal Score { get; set; }
+    public string? Comment { get; set; }
+}
+
+public class KpiScoreItemDto
+{
+    public Guid KpiId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string Measure { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public bool OrganizationWide { get; set; }
+    public decimal Target { get; set; }
+    public int Weight { get; set; }
+    /// <summary>The measured value: a percentage, or the 1–5 rating. Null when there is nothing to measure yet.</summary>
+    public decimal? Actual { get; set; }
+    /// <summary>How much of the target was reached, 0–100.</summary>
+    public decimal? Achievement { get; set; }
+    /// <summary>What the number is based on, such as "8 of 10 goals due".</summary>
+    public string? Basis { get; set; }
+    public string? Comment { get; set; }
+    public string? RatedByName { get; set; }
+    public DateTime? RatedAt { get; set; }
+}
+
+public class KpiScorecardDto
+{
+    public Guid UserId { get; set; }
+    public string Name { get; set; } = "";
+    public string? JobTitle { get; set; }
+    public string Role { get; set; } = "";
+    public string? DepartmentName { get; set; }
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public decimal? Score { get; set; }
+    public string? Band { get; set; }
+    public int WeightTotal { get; set; }
+    public int RatingsDue { get; set; }
+    public int RatingsGiven { get; set; }
+    public bool CanRate { get; set; }
+    public List<KpiScoreItemDto> Items { get; set; } = [];
+}
+
+public class KpiTeamDto
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public decimal? AverageScore { get; set; }
+    public List<KpiScorecardDto> Rows { get; set; } = [];
+}

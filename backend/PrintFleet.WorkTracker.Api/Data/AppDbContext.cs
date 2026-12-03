@@ -39,6 +39,8 @@ public class AppDbContext : DbContext
     public DbSet<MonthlyAttendanceRegister> MonthlyAttendanceRegisters => Set<MonthlyAttendanceRegister>();
     public DbSet<AttendanceChange> AttendanceChanges => Set<AttendanceChange>();
     public DbSet<AttendanceCorrection> AttendanceCorrections => Set<AttendanceCorrection>();
+    public DbSet<KpiDefinition> KpiDefinitions => Set<KpiDefinition>();
+    public DbSet<KpiRating> KpiRatings => Set<KpiRating>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -307,5 +309,23 @@ public class AppDbContext : DbContext
         correction.Property(x => x.Reason).HasMaxLength(500).IsRequired();
         correction.Property(x => x.Status).HasMaxLength(20).IsRequired();
         correction.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        var kpi = modelBuilder.Entity<KpiDefinition>();
+        kpi.HasIndex(x => new { x.DepartmentId, x.IsActive });
+        kpi.Property(x => x.Name).HasMaxLength(120).IsRequired();
+        kpi.Property(x => x.Description).HasMaxLength(500);
+        kpi.Property(x => x.Measure).HasMaxLength(30).IsRequired();
+        kpi.Property(x => x.AppliesTo).HasMaxLength(20).IsRequired();
+        kpi.Property(x => x.Target).HasPrecision(6, 1);
+        kpi.Property(x => x.IsActive).HasDefaultValue(true);
+        kpi.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+
+        var rating = modelBuilder.Entity<KpiRating>();
+        rating.HasIndex(x => new { x.KpiDefinitionId, x.UserId, x.Year, x.Month }).IsUnique();
+        rating.HasIndex(x => new { x.UserId, x.Year, x.Month });
+        rating.Property(x => x.Score).HasPrecision(3, 1);
+        rating.Property(x => x.Comment).HasMaxLength(1000);
+        rating.HasOne(x => x.KpiDefinition).WithMany(x => x.Ratings).HasForeignKey(x => x.KpiDefinitionId).OnDelete(DeleteBehavior.Restrict);
+        rating.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
     }
 }
