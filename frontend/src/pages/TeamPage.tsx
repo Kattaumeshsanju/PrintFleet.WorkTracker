@@ -272,7 +272,7 @@ export function TeamPage() {
               </thead>
               <tbody>
                 {draft.map((row) => (
-                  <tr key={row.key} className={`border-t border-line ${row.role === "TeamLead" ? "bg-[#fbf6ea]" : ""}`}>
+                  <tr key={row.key} className={`border-t border-line ${row.role === "TeamLead" ? "bg-indigo-50/60" : ""}`}>
                     <td className="px-3 py-2 font-semibold">
                       {row.userId ? <Link to={`/team/${row.userId}`}>{row.name}</Link> : row.name}
                       {row.isNew ? <div className="text-xs font-normal text-pine">New account, saved with the team</div> : null}
@@ -382,7 +382,7 @@ function toDraft(person: User): DraftMember {
 
 function MemberCard({ row, admin, removable, onRole, onRemove }: { row: DraftMember; admin: boolean; removable: boolean; onRole: (key: string, role: "TeamLead" | "TeamMember") => void; onRemove: (row: DraftMember) => void }) {
   return (
-    <section className={`rounded-2xl border border-line bg-card p-3 ${row.role === "TeamLead" ? "bg-[#fbf6ea]" : ""}`}>
+    <section className={`rounded-2xl border border-line bg-card p-3 ${row.role === "TeamLead" ? "bg-indigo-50/60" : ""}`}>
       <div className="font-semibold">{row.name}</div>
       <div className="text-sm text-muted">{row.email}</div>
       <div className="text-sm text-muted">{row.jobTitle || "No job title"}</div>

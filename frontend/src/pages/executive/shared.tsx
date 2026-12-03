@@ -89,7 +89,7 @@ export function Meter({ value, ready, caption }: { value: number; ready: boolean
     <div className="min-w-32" title={caption}>
       <div className="mb-1 flex justify-between text-xs"><span>{caption}</span><span>{value}%</span></div>
       <div className="h-1.5 overflow-hidden rounded-full bg-stone-200" role="meter" aria-label={caption} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-1.5 rounded-full bg-[#1d6b60]" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+        <div className="h-1.5 rounded-full bg-emerald-600" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
       </div>
     </div>
   );

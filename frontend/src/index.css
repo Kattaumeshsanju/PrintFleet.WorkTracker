@@ -1,29 +1,58 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Outfit", ui-sans-serif, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --color-ink: #1c2430;
-  --color-muted: #5c6570;
-  --color-paper: #f4f6f8;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Neutrals */
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-paper: #f5f6fa;
   --color-card: #ffffff;
-  --color-line: #e4e7ec;
-  --color-brass: #a9782a;
-  --color-pine: #1a4f7a;
+  --color-line: #e5e7ef;
+
+  /* Accent. The old token names stay so every page picks up the new look. */
+  --color-brass: #4f46e5;
+  --color-brass-strong: #4338ca;
+  --color-brass-soft: #eef2ff;
+  --color-pine: #4338ca;
+
   --radius-control: 0.75rem;
-  --shadow-card: 0 1px 2px rgb(16 24 32 / 0.04);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.04);
+  --shadow-raised: 0 10px 30px -12px rgb(15 23 42 / 0.25);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-pop-in: pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  --animate-slide-up: slide-up 220ms ease-out;
 }
 
-html, body, #root { min-height: 100%; }
-body { margin: 0; background: var(--color-paper); color: var(--color-ink); }
-button, input, select, textarea { font: inherit; }
-* { scrollbar-width: thin; scrollbar-color: #c5cad3 transparent; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes slide-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-:focus-visible {
-  outline: 2px solid var(--color-brass);
-  outline-offset: 2px;
+/* Base rules sit in the base layer so Tailwind classes (text size, outline) can still override them. */
+@layer base {
+  html, body, #root { min-height: 100%; }
+  body {
+    margin: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  button, input, select, textarea { font: inherit; }
+  * { scrollbar-width: thin; scrollbar-color: #cbd2e1 transparent; }
+  ::selection { background: #c7d2fe; }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brass);
+    outline-offset: 2px;
+  }
 }
+
+/* Cards and panels across the app get the same soft surface. */
+main .rounded-2xl.border-line { box-shadow: var(--shadow-card); }
 
 main table {
   width: 100%;
@@ -34,30 +63,33 @@ main table {
 }
 
 main thead th {
-  background: #f7f8fa;
+  background: #f8f9fc;
   color: var(--color-muted);
   font-size: 0.7rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  padding: 0.55rem 0.75rem;
+  padding: 0.6rem 0.75rem;
   border-bottom: 1px solid var(--color-line);
   white-space: nowrap;
 }
 
+main thead th:first-child { border-top-left-radius: 0.6rem; }
+main thead th:last-child { border-top-right-radius: 0.6rem; }
+
 main tbody td {
-  padding: 0.6rem 0.75rem;
+  padding: 0.65rem 0.75rem;
   border-bottom: 1px solid var(--color-line);
   vertical-align: middle;
 }
 
-main tbody tr:hover td {
-  background: #f8fafc;
-}
+main tbody tr { transition: background-color 120ms; }
+main tbody tr:hover td { background: #f8f9ff; }
 
-main :is(table) :is(th, td) {
-  text-align: left;
-}
+main :is(table) :is(th, td) { text-align: left; }
+
+/* Native form controls pick up the accent. */
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--color-brass); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -54,7 +54,7 @@ export function EmployeePage() {
       <Panel title="Hours by day">
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chart}><CartesianGrid stroke="#eee6d8" vertical={false} /><XAxis dataKey="day" /><YAxis /><Tooltip /><Bar dataKey="hours" fill="#1d6b60" radius={4} /></BarChart>
+            <BarChart data={chart}><CartesianGrid stroke="#eef0f6" vertical={false} /><XAxis dataKey="day" /><YAxis /><Tooltip /><Bar dataKey="hours" fill="#4f46e5" radius={[6, 6, 0, 0]} /></BarChart>
           </ResponsiveContainer>
         </div>
       </Panel>

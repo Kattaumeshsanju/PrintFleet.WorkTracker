@@ -164,8 +164,8 @@ export function OrganizationPage() {
                 <XAxis dataKey="name" />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="planned" fill="#d5cec2" name="Planned" />
-                <Bar dataKey="completed" fill="#1d6b60" name="Completed" />
+                <Bar dataKey="planned" fill="#c7d2fe" radius={[6, 6, 0, 0]} name="Planned" />
+                <Bar dataKey="completed" fill="#4f46e5" radius={[6, 6, 0, 0]} name="Completed" />
               </BarChart>
             </ResponsiveContainer>
           </div>
