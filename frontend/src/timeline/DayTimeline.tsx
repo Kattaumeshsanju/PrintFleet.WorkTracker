@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { DailyEntry } from "../types";
-import { formatMinutes } from "../utils/format";
+import { formatMinutes, label } from "../utils/format";
 
 const colors: Record<string, string> = {
   Completed: "bg-pine text-white",
@@ -28,7 +28,7 @@ export function DayTimeline({ entries, dayType, onSelect }: { entries: DailyEntr
   for (let tick = Math.floor(bounds.start / 60) * 60; tick <= bounds.end; tick += 60) ticks.push(tick);
 
   if (entries.length === 0) {
-    return <div className={`rounded-xl border border-dashed px-4 py-8 text-center text-sm ${dayType === "Holiday" ? "border-amber-300 bg-amber-50 text-amber-950" : dayType === "Leave" ? "border-sky-300 bg-sky-50 text-sky-950" : "border-line text-muted"}`}>{dayType ? `Marked as ${dayType.toLowerCase()}.` : "No activities on this day yet."}</div>;
+    return <div className={`rounded-xl border border-dashed px-4 py-8 text-center text-sm ${dayType === "Holiday" ? "border-amber-300 bg-amber-50 text-amber-950" : dayType === "Leave" ? "border-sky-300 bg-sky-50 text-sky-950" : "border-line text-muted"}`}>{dayType ? `Marked as ${label(dayType).toLowerCase()}.` : "No activities on this day yet."}</div>;
   }
 
   return (
@@ -67,7 +67,7 @@ export function EntryList({ entries, onSelect }: { entries: DailyEntry[]; onSele
   return (
     <div className="divide-y divide-line">
       {entries.map((entry) => (
-        <button key={entry.id} type="button" onClick={() => onSelect?.(entry)} className="flex w-full items-start gap-4 py-3 text-left hover:bg-[#faf7f1]">
+        <button key={entry.id} type="button" onClick={() => onSelect?.(entry)} className="flex w-full items-start gap-4 py-3 text-left hover:bg-slate-50">
           <div className="w-28 shrink-0 font-mono text-sm text-ink">{entry.startTime}–{entry.endTime}</div>
           <div className="min-w-0 flex-1">
             <div className="font-semibold">{entry.monthlyTaskTitle}</div>

@@ -7,7 +7,7 @@ import { api, downloadFile, errorText } from "../services/api";
 import type { MonthlyReport, User } from "../types";
 import { canManage, canViewOrganization, currentMonthValue, formatHours, goalCompletion, label, monthLabel, parseMonth } from "../utils/format";
 
-const colors = ["#1d6b60", "#b7771f", "#2f5f98", "#a33b32", "#8a8175"];
+const colors = ["#4f46e5", "#8b5cf6", "#0ea5e9", "#f43f5e", "#94a3b8"];
 
 export function ReportPage() {
   const { user } = useAuth();
@@ -83,8 +83,8 @@ export function ReportPage() {
         <Panel><div className="text-xs text-muted uppercase">Average daily</div><div className="font-display text-2xl">{report.averageDailyHours}h</div><div className="text-xs text-muted">{goalCompletion(report.completionPercent, report.plannedTasks)} complete</div></Panel>
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
-        <Panel title="Daily hours"><div className="h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={hours}><CartesianGrid stroke="#eee6d8" vertical={false} /><XAxis dataKey="day" /><YAxis /><Tooltip /><Bar dataKey="hours" fill="#1d6b60" /></BarChart></ResponsiveContainer></div></Panel>
-        <Panel title="Planned vs actual"><div className="h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={[{ name: "Planned", hours: report.plannedHours }, { name: "Actual", hours: report.actualHours }]}><XAxis dataKey="name" /><YAxis /><Tooltip /><Bar dataKey="hours" fill="#b7771f" /></BarChart></ResponsiveContainer></div></Panel>
+        <Panel title="Daily hours"><div className="h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={hours}><CartesianGrid stroke="#eef0f6" vertical={false} /><XAxis dataKey="day" /><YAxis /><Tooltip /><Bar dataKey="hours" fill="#4f46e5" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></Panel>
+        <Panel title="Planned vs actual"><div className="h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={[{ name: "Planned", hours: report.plannedHours }, { name: "Actual", hours: report.actualHours }]}><XAxis dataKey="name" /><YAxis /><Tooltip /><Bar dataKey="hours" fill="#8b5cf6" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></Panel>
         <Panel title="Status distribution"><div className="h-56"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={report.statusDistribution.map((item) => ({ name: label(item.status), value: item.count }))} dataKey="value" nameKey="name" outerRadius={80}>{report.statusDistribution.map((item, index) => <Cell key={item.status} fill={colors[index % colors.length]} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></Panel>
       </div>
     </div>

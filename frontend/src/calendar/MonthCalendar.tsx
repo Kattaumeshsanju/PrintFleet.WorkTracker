@@ -21,7 +21,7 @@ export function MonthCalendar({ days, selected, userName, onPick }: { days: Cale
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-600" /> Submitted</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Missing</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-orange-400" /> Under 6h</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-brass" /> Holiday</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" /> Holiday</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-600" /> Leave</span>
       </div>
       <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold tracking-wide text-muted uppercase">
@@ -33,11 +33,11 @@ export function MonthCalendar({ days, selected, userName, onPick }: { days: Cale
             key={day.date}
             type="button"
             onClick={() => onPick(day.date)}
-            className={`min-h-20 rounded-xl border p-2 text-left ${day.submitted ? "border-emerald-700 bg-emerald-600 text-white" : day.dayType === "Holiday" ? "border-amber-200 bg-amber-50" : day.dayType === "Leave" ? "border-sky-200 bg-sky-50" : day.dayType === "WeekOff" ? "border-stone-200 bg-stone-100" : "border-line bg-card"} ${day.date === selected ? "ring-2 ring-brass ring-offset-2" : ""}`}
+            className={`min-h-20 rounded-xl border p-2 text-left transition hover:-translate-y-0.5 hover:shadow-sm ${day.submitted ? "border-emerald-600 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white" : day.dayType === "Holiday" ? "border-amber-200 bg-amber-50/70" : day.dayType === "Leave" ? "border-sky-200 bg-sky-50" : day.dayType === "WeekOff" ? "border-slate-200 bg-slate-100" : "border-line bg-card"} ${day.date === selected ? "ring-2 ring-brass ring-offset-2" : ""}`}
           >
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold">{Number(day.date.slice(8, 10))}</span>
-              <span className={`h-2.5 w-2.5 rounded-full ${day.submitted ? "bg-white" : day.dayType === "Holiday" ? "bg-brass" : day.dayType === "Leave" ? "bg-sky-600" : day.dayType === "WeekOff" ? "bg-stone-400" : day.missing ? "bg-amber-500" : day.lowHours ? "bg-orange-400" : "bg-pine"}`} />
+              <span className={`h-2.5 w-2.5 rounded-full ${day.submitted ? "bg-white" : day.dayType === "Holiday" ? "bg-amber-400" : day.dayType === "Leave" ? "bg-sky-600" : day.dayType === "WeekOff" ? "bg-slate-400" : day.missing ? "bg-amber-500" : day.lowHours ? "bg-orange-400" : "bg-slate-300"}`} />
             </div>
             <div className={`mt-3 font-mono text-sm ${day.submitted ? "text-white" : ""}`}>{day.dayType ? label(day.dayType) : day.minutes > 0 ? formatMinutes(day.minutes) : "—"}</div>
             <div className={`text-[11px] font-semibold ${day.submitted ? "text-white" : "font-normal text-muted"}`}>{day.submitted ? "Submitted" : day.dayType ? label(day.dayType) : day.missing ? "Missing" : "Open"}</div>

@@ -6,7 +6,7 @@ import { api, downloadFile, errorText } from "../services/api";
 import type { Department, TeamReport } from "../types";
 import { canViewOrganization, currentMonthValue, formatHours, goalCompletion, label, monthLabel, parseMonth } from "../utils/format";
 
-const colors = ["#1d6b60", "#b7771f", "#2f5f98", "#a33b32", "#8a8175"];
+const colors = ["#4f46e5", "#8b5cf6", "#0ea5e9", "#f43f5e", "#94a3b8"];
 
 export function TeamReportPage() {
   const { user } = useAuth();
@@ -101,8 +101,8 @@ export function TeamReportPage() {
         </table>
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
-        <Panel title="Hours per employee"><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={report.rows}><CartesianGrid stroke="#eee6d8" vertical={false} /><XAxis dataKey="name" hide /><YAxis /><Tooltip /><Bar dataKey="actualHours" fill="#1d6b60" name="Actual hours" /></BarChart></ResponsiveContainer></div></Panel>
-        <Panel title="Planned vs actual"><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={report.rows}><XAxis dataKey="name" hide /><YAxis /><Tooltip /><Legend /><Bar dataKey="plannedHours" fill="#d8c7a4" name="Planned" /><Bar dataKey="actualHours" fill="#b7771f" name="Actual" /></BarChart></ResponsiveContainer></div></Panel>
+        <Panel title="Hours per employee"><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={report.rows}><CartesianGrid stroke="#eef0f6" vertical={false} /><XAxis dataKey="name" hide /><YAxis /><Tooltip /><Bar dataKey="actualHours" fill="#4f46e5" name="Actual hours" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></Panel>
+        <Panel title="Planned vs actual"><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={report.rows}><XAxis dataKey="name" hide /><YAxis /><Tooltip /><Legend /><Bar dataKey="plannedHours" fill="#ddd6fe" name="Planned" radius={[6, 6, 0, 0]} /><Bar dataKey="actualHours" fill="#8b5cf6" name="Actual" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></Panel>
         <Panel title="Tasks by status"><div className="h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={report.statusDistribution.map((item) => ({ name: label(item.status), value: item.count }))} dataKey="value" nameKey="name" outerRadius={80}>{report.statusDistribution.map((item, index) => <Cell key={item.status} fill={colors[index % colors.length]} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></Panel>
       </div>
     </div>

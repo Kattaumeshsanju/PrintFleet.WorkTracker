@@ -3,11 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { MonthCalendar } from "../calendar/MonthCalendar";
 import { useAuth } from "../auth/AuthContext";
 import { WorkEntryModal } from "../components/WorkEntryModal";
-import { Badge, Button, Loading, PageHeader, Panel, useToast } from "../components/ui";
+import { Badge, Button, inputClass, Loading, PageHeader, Panel, useToast } from "../components/ui";
+import { CheckCircle2, ChevronLeft, ChevronRight, Coffee, Palmtree, Plane, Plus, Send } from "lucide-react";
 import { DayTimeline } from "../timeline/DayTimeline";
 import { api, downloadFile, errorText } from "../services/api";
 import type { CalendarMonth, DailyEntry, DayView, MonthlySheet, User } from "../types";
-import { canViewOrganization, formatMinutes, label, monthLabel, parseMonth, todayInput } from "../utils/format";
+import { canViewOrganization, formatMinutes, label, monthLabel, parseMonth, todayInput, toInputDate } from "../utils/format";
 
 export function DailyPage() {
   const { user } = useAuth();
@@ -54,6 +55,18 @@ export function DailyPage() {
   useEffect(() => {
     load().catch((err) => setError(errorText(err)));
   }, [date, userId, calendarMonth]);
+
+  // "Log work" from the top bar or the quick search opens /daily?new=1: open the add dialog once the day can be edited.
+  useEffect(() => {
+    if (params.get("new") !== "1" || !day) return;
+    if (day.canEdit) {
+      setEditing(null);
+      setOpen(true);
+    }
+    const next = new URLSearchParams(params);
+    next.delete("new");
+    setParams(next, { replace: true });
+  }, [day, params]);
 
   function shiftCalendar(delta: number) {
     const { year, month } = parseMonth(calendarMonth);
@@ -129,38 +142,62 @@ export function DailyPage() {
           }}>Month PDF</Button>
         </>
       } />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        {day.canEdit ? <Button onClick={() => { setEditing(null); setOpen(true); }}>+ Add Work Entry</Button> : null}
-        {day.canEdit ? <Button variant="secondary" onClick={submit} disabled={day.entries.length === 0}>Submit Daily Update</Button> : null}
-        {admin && day.submissionStatus === "Submitted" ? <Button variant="ghost" onClick={reopen}>Reopen update</Button> : null}
-        {day.submissionStatus === "Submitted" ? <span className="self-center text-sm text-pine">Submitted ✓ {day.submittedAt ? new Date(day.submittedAt).toLocaleString() : ""}</span> : <span className="self-center text-sm text-muted">{label(day.submissionStatus)}</span>}
-      </div>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm font-semibold">Date
-          <input className="mt-1 block rounded-xl border border-line bg-white px-3 py-2" type="date" value={date} onChange={(event) => changeDate(event.target.value)} />
-        </label>
-        {reviewer ? (
-          <label className="text-sm font-semibold">Employee
-            <select className="mt-1 block rounded-xl border border-line bg-white px-3 py-2" value={userId} onChange={(event) => setUserId(event.target.value)}>
-              <option value="">Myself</option>
-              {people.filter((person) => person.id !== user?.id).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-            </select>
-          </label>
-        ) : null}
-        <Badge value={day.dayType ?? day.submissionStatus} />
-        {day.monthLocked ? <Badge value="Locked" /> : null}
-        <div className="ml-auto font-display text-xl font-semibold">Daily total: {formatMinutes(day.totalMinutes)}</div>
-      </div>
-      {day.canEdit ? (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">Mark this date</span>
-          <Button variant={day.dayType === "Holiday" ? "primary" : "ghost"} onClick={() => mark(day.dayType === "Holiday" ? null : "Holiday")}>Holiday</Button>
-          <Button variant={day.dayType === "Leave" ? "primary" : "ghost"} onClick={() => mark(day.dayType === "Leave" ? null : "Leave")}>Leave</Button>
-          <Button variant={day.dayType === "WeekOff" ? "primary" : "ghost"} onClick={() => mark(day.dayType === "WeekOff" ? null : "WeekOff")}>Week off</Button>
-          <span className="text-xs text-muted">No day is off by default. Mark your own week off, or log and submit work on any day you work.</span>
+      <section className="mb-5 rounded-2xl border border-line bg-card p-4 shadow-[var(--shadow-card)] sm:p-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <div className="mb-1.5 text-xs font-medium text-muted">Date</div>
+            <div className="flex items-center gap-1">
+              <button type="button" className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-white text-slate-600 hover:bg-slate-50" onClick={() => changeDate(shiftDate(date, -1))} aria-label="Previous day"><ChevronLeft size={18} /></button>
+              <input className={`${inputClass} h-10 w-auto`} type="date" value={date} onChange={(event) => changeDate(event.target.value)} aria-label="Date" />
+              <button type="button" className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-white text-slate-600 hover:bg-slate-50" onClick={() => changeDate(shiftDate(date, 1))} aria-label="Next day"><ChevronRight size={18} /></button>
+              {date !== todayInput() ? <button type="button" className="ml-1 h-10 rounded-xl px-3 text-sm font-semibold text-brass hover:bg-brass-soft" onClick={() => changeDate(todayInput())}>Today</button> : null}
+            </div>
+          </div>
+          {reviewer ? (
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-muted">Employee</span>
+              <select className={`${inputClass} h-10 w-auto min-w-44`} value={userId} onChange={(event) => setUserId(event.target.value)}>
+                <option value="">Myself</option>
+                {people.filter((person) => person.id !== user?.id).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+          <div className="flex items-center gap-2 pb-2">
+            <Badge value={day.dayType ?? day.submissionStatus} />
+            {day.monthLocked ? <Badge value="Locked" /> : null}
+          </div>
+          <div className="ml-auto text-right">
+            <div className="text-xs font-medium text-muted">Daily total</div>
+            <div className="font-display text-3xl font-extrabold tracking-tight tabular-nums">{formatMinutes(day.totalMinutes)}</div>
+          </div>
         </div>
-      ) : null}
-      {day.dayType ? <div className={`mb-4 rounded-2xl px-4 py-3 text-sm ${day.dayType === "Holiday" ? "bg-amber-50 text-amber-950" : day.dayType === "WeekOff" ? "bg-stone-100 text-stone-800" : "bg-sky-50 text-sky-950"}`}>This date is marked as {label(day.dayType).toLowerCase()}. {day.dayType === "WeekOff" && day.canEdit ? "If you worked today, clear the mark and log your work." : ""}</div> : null}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          {day.canEdit ? <Button onClick={() => { setEditing(null); setOpen(true); }}><Plus size={16} /> Add work entry</Button> : null}
+          {day.canEdit ? <Button variant="secondary" onClick={submit} disabled={day.entries.length === 0}><Send size={15} /> Submit daily update</Button> : null}
+          {admin && day.submissionStatus === "Submitted" ? <Button variant="ghost" onClick={reopen}>Reopen update</Button> : null}
+          {day.submissionStatus === "Submitted"
+            ? <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700"><CheckCircle2 size={16} /> Submitted {day.submittedAt ? new Date(day.submittedAt).toLocaleString() : ""}</span>
+            : null}
+          {day.canEdit ? (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted">Mark this date</span>
+              <div className="inline-flex rounded-xl border border-line bg-slate-50 p-1">
+                {([["Holiday", "Holiday", Palmtree], ["Leave", "Leave", Plane], ["WeekOff", "Week off", Coffee]] as const).map(([value, text, Icon]) => {
+                  const on = day.dayType === value;
+                  return (
+                    <button key={value} type="button" aria-pressed={on} className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${on ? "bg-white text-brass shadow-sm ring-1 ring-line" : "text-slate-500 hover:text-ink"}`} onClick={() => mark(on ? null : value)}>
+                      <Icon size={14} /> {text}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
+        {day.canEdit ? <p className="mt-3 text-xs text-muted">No day is off by default. Mark your own week off, or log and submit work on any day you work.</p> : null}
+      </section>
+      {day.dayType ? <div className={`mb-4 rounded-2xl border px-4 py-3 text-sm ${day.dayType === "Holiday" ? "border-amber-200 bg-amber-50 text-amber-900" : day.dayType === "WeekOff" ? "border-slate-200 bg-slate-100 text-slate-700" : "border-sky-200 bg-sky-50 text-sky-900"}`}>This date is marked as {label(day.dayType).toLowerCase()}. {day.dayType === "WeekOff" && day.canEdit ? "If you worked today, clear the mark and log your work." : ""}</div> : null}
       <div className="mb-4 space-y-4">
         <Panel title="Timeline"><DayTimeline entries={day.entries} dayType={day.dayType} onSelect={setSelected} /></Panel>
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">
@@ -221,4 +258,10 @@ export function DailyPage() {
       <WorkEntryModal open={open} date={date} tasks={sheet?.tasks ?? []} entries={day.entries} editing={editing} onClose={() => setOpen(false)} onSaved={() => { load().catch((err) => toast(errorText(err), "error")); }} />
     </div>
   );
+}
+
+function shiftDate(value: string, days: number) {
+  const next = new Date(`${value}T00:00:00`);
+  next.setDate(next.getDate() + days);
+  return toInputDate(next);
 }
