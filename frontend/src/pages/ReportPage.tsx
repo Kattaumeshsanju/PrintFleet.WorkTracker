@@ -78,7 +78,7 @@ export function ReportPage() {
       </Panel>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Panel><div className="text-xs text-muted uppercase">Planned / completed</div><div className="font-display text-2xl">{report.plannedTasks} / {report.completed}</div></Panel>
-        <Panel><div className="text-xs text-muted uppercase">In progress / blocked</div><div className="font-display text-2xl">{report.inProgress} / {report.blocked}</div></Panel>
+        <Panel><div className="text-xs text-muted uppercase">In progress / on hold</div><div className="font-display text-2xl">{report.inProgress} / {report.blocked}</div></Panel>
         <Panel><div className="text-xs text-muted uppercase">Planned vs actual</div><div className="font-display text-2xl">{formatHours(report.plannedHours)} / {formatHours(report.actualHours)}</div></Panel>
         <Panel><div className="text-xs text-muted uppercase">Average daily</div><div className="font-display text-2xl">{report.averageDailyHours}h</div><div className="text-xs text-muted">{goalCompletion(report.completionPercent, report.plannedTasks)} complete</div></Panel>
       </div>

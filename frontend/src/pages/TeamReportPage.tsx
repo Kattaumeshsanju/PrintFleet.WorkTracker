@@ -51,13 +51,13 @@ export function TeamReportPage() {
         <Stat label="Plan completion" value={goalCompletion(report.completionPercent, report.plannedTasks)} hint={report.plannedTasks === 0 ? "Cancelled goals are not counted." : `${report.completedTasks} of ${report.plannedTasks} fully complete · weighted by estimated hours`} />
         <Stat label="Hours attainment" value={`${report.hoursAttainment}%`} hint={`${formatHours(report.actualHours)} logged of ${formatHours(report.plannedHours)} planned`} />
         <Stat label="Utilization" value={`${report.utilizationPercent}%`} hint={`${report.expectedHoursPerDay}h expected on ${report.availableDays} available days`} />
-        <Stat label="Update compliance" value={`${report.updateCompliance}%`} hint={`${report.missingDays} missing days · ${report.lowHourDays} under 6h · ${report.blockedTasks} blocked`} />
+        <Stat label="Update compliance" value={`${report.updateCompliance}%`} hint={`${report.missingDays} missing days · ${report.lowHourDays} under 6h · ${report.blockedTasks} on hold`} />
       </div> : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Plan completion" value={goalCompletion(report.completionPercent, report.plannedTasks)} hint={report.plannedTasks === 0 ? "Cancelled goals are not counted." : `${report.completedTasks} of ${report.plannedTasks} fully complete · weighted by estimated hours`} />
           <Stat label="Planned hours" value={formatHours(report.plannedHours)} />
           <Stat label="Logged hours" value={formatHours(report.actualHours)} hint={report.plannedHours === 0 ? "No planned hours this month." : `${report.hoursAttainment}% of the plan`} />
-          <Stat label="Blocked goals" value={String(report.blockedTasks)} />
+          <Stat label="Goals on hold" value={String(report.blockedTasks)} />
         </div>
       )}
       {report.includesDailyMetrics ? <Panel title="KPI by employee">

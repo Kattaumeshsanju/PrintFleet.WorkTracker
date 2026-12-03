@@ -70,7 +70,7 @@ public static class PlanReminderMail
             $"Completed: {completed}",
             $"In progress: {inProgress}",
             $"Overdue: {overdue}",
-            $"Blocked: {blocked}",
+            $"On hold: {blocked}",
             $"Missing plans: {missing}",
             "",
             string.IsNullOrWhiteSpace(overviewLink) ? "Open the department monthly plan in WorkTracker." : $"Department overview: {overviewLink}",
@@ -82,7 +82,7 @@ public static class PlanReminderMail
             <p style="margin:0 0 12px;">Hello {PlanReminderRules.Encode(leadName)}, this is the department summary. It does not include private daily timelines.</p>
             <table role="presentation" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;margin:0 0 16px;">
               <tr>
-                {Stat("Members", members)}{Stat("Counted", planned)}{Stat("Completed", completed)}{Stat("In progress", inProgress)}{Stat("Overdue", overdue)}{Stat("Blocked", blocked)}{Stat("Missing plans", missing)}
+                {Stat("Members", members)}{Stat("Counted", planned)}{Stat("Completed", completed)}{Stat("In progress", inProgress)}{Stat("Overdue", overdue)}{Stat("On hold", blocked)}{Stat("Missing plans", missing)}
               </tr>
             </table>
             """;
@@ -177,7 +177,7 @@ public static class PlanReminderMail
     {
         TaskStatuses.InProgress => "In progress",
         TaskStatuses.Completed => "Completed",
-        TaskStatuses.Blocked => "Blocked",
+        TaskStatuses.Blocked => "On hold",
         TaskStatuses.Cancelled => "Cancelled",
         _ => "Planned"
     };

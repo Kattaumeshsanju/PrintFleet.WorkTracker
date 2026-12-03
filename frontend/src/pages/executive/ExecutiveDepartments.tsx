@@ -87,7 +87,7 @@ export function ExecutiveDepartment() {
         <Stat label="Planned goals" value={department.hasMonthlyPlan ? String(department.plannedGoals) : "No plan"} />
         <Stat label="Completed" value={department.hasGoals ? String(department.completedGoals) : "—"} />
         <Stat label="In progress" value={department.hasGoals ? String(department.inProgressGoals) : "—"} />
-        <Stat label="Overdue / blocked" value={`${department.overdueGoals} / ${department.blockedGoals}`} />
+        <Stat label="Overdue / on hold" value={`${department.overdueGoals} / ${department.blockedGoals}`} />
       </div>
       <Meter value={department.completionPercent} ready={department.hasGoals} caption="Share of planned hours marked done" />
       <section className="rounded-2xl border border-line bg-card p-4">

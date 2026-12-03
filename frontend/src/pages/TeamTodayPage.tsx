@@ -76,7 +76,7 @@ export function TeamTodayPage() {
           <option value="">All statuses</option>
           <option value="Completed">Completed</option>
           <option value="InProgress">In Progress</option>
-          <option value="Blocked">Blocked</option>
+          <option value="Blocked">On hold</option>
         </select>
         <input className="rounded-xl border border-line bg-white px-3 py-2" placeholder="Search task, work, person" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>

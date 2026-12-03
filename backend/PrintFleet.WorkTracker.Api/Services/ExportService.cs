@@ -38,7 +38,7 @@ public class ExportService : IExportService
             sheet.Cell(row, 3).Value = item.DepartmentName;
             sheet.Cell(row, 4).Value = item.WorkCategoryName ?? "";
             sheet.Cell(row, 5).Value = item.ProjectName ?? "";
-            sheet.Cell(row, 6).Value = item.Status;
+            sheet.Cell(row, 6).Value = StatusText.Of(item.Status);
             sheet.Cell(row, 7).Value = item.Priority;
             sheet.Cell(row, 8).Value = item.ResearchStage ?? "";
             sheet.Cell(row, 9).Value = item.OwnerName ?? "";
@@ -82,7 +82,7 @@ public class ExportService : IExportService
             sheet.Cell(row, 1).Value = task.Title;
             sheet.Cell(row, 2).Value = task.ProjectName ?? "";
             sheet.Cell(row, 3).Value = task.Priority;
-            sheet.Cell(row, 4).Value = task.Status;
+            sheet.Cell(row, 4).Value = StatusText.Of(task.Status);
             sheet.Cell(row, 5).Value = task.PlannedStartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             sheet.Cell(row, 6).Value = task.PlannedEndDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             sheet.Cell(row, 7).Value = task.EstimatedHours;
@@ -118,7 +118,7 @@ public class ExportService : IExportService
         sheet.Cell(2, 2).Value = report.IncludesSelf ? "Yes" : "No";
         sheet.Cell(3, 1).Value = "Completion %";
         sheet.Cell(3, 2).Value = report.CompletionPercent;
-        WriteHeader(sheet, 5, "Employee", "Role", "Planned", "Completed", "In progress", "Blocked", "Cancelled", "Planned hours", "Actual hours", "Completion %");
+        WriteHeader(sheet, 5, "Employee", "Role", "Planned", "Completed", "In progress", "On hold", "Cancelled", "Planned hours", "Actual hours", "Completion %");
         var row = 5;
         foreach (var item in report.Rows)
         {
@@ -158,9 +158,9 @@ public class ExportService : IExportService
         kpi.Cell(11, 2).Value = report.UpdateCompliance;
         kpi.Cell(12, 1).Value = "Missing days";
         kpi.Cell(12, 2).Value = report.MissingDays;
-        kpi.Cell(13, 1).Value = "Blocked tasks";
+        kpi.Cell(13, 1).Value = "Tasks on hold";
         kpi.Cell(13, 2).Value = report.BlockedTasks;
-        WriteHeader(kpi, 15, "Employee", "Plan completion", "Hours attainment", "Utilization", "Update compliance", "Available days", "Days logged", "Missing", "Low hours", "Leave", "Holiday", "Blocked");
+        WriteHeader(kpi, 15, "Employee", "Plan completion", "Hours attainment", "Utilization", "Update compliance", "Available days", "Days logged", "Missing", "Low hours", "Leave", "Holiday", "On hold");
         var kpiRow = 15;
         foreach (var item in report.Rows)
         {
@@ -205,7 +205,7 @@ public class ExportService : IExportService
             sheet.Cell(row, 4).Value = entry.MonthlyTaskTitle;
             sheet.Cell(row, 5).Value = entry.ProjectName ?? "";
             sheet.Cell(row, 6).Value = entry.Description;
-            sheet.Cell(row, 7).Value = entry.Status;
+            sheet.Cell(row, 7).Value = StatusText.Of(entry.Status);
             sheet.Cell(row, 8).Value = entry.Remarks ?? "";
         }
         sheet.Columns().AdjustToContents();
@@ -223,7 +223,7 @@ public class ExportService : IExportService
             page.Content().PaddingVertical(12).Column(column =>
             {
                 column.Spacing(4);
-                column.Item().Text($"Planned tasks {report.PlannedTasks}    Completed {report.Completed}    In progress {report.InProgress}    Blocked {report.Blocked}    Cancelled {report.Cancelled}");
+                column.Item().Text($"Planned tasks {report.PlannedTasks}    Completed {report.Completed}    In progress {report.InProgress}    On hold {report.Blocked}    Cancelled {report.Cancelled}");
                 column.Item().Text($"Planned hours {report.PlannedHours:0.##}    Actual hours {report.ActualHours:0.##}    Average daily {report.AverageDailyHours:0.#}    Completion {report.CompletionPercent:0.#}%");
                 column.Item().PaddingTop(8).Text("Tasks").FontSize(13).SemiBold();
                 column.Item().Table(table =>
@@ -246,7 +246,7 @@ public class ExportService : IExportService
                     {
                         BodyCell(table.Cell(), task.Title);
                         BodyCell(table.Cell(), task.ProjectName ?? "—");
-                        BodyCell(table.Cell(), task.Status);
+                        BodyCell(table.Cell(), StatusText.Of(task.Status));
                         BodyCell(table.Cell(), $"{task.ActualHours:0.##} / {task.EstimatedHours:0.##}");
                     }
                 });
@@ -286,14 +286,14 @@ public class ExportService : IExportService
                         MetricCell(table.Cell(), "Plan completion", PlanText(report.CompletionPercent, report.PlannedTasks), report.PlannedTasks == 0 ? "Cancelled goals are not counted." : $"{report.CompletedTasks} of {report.PlannedTasks} fully complete, weighted by estimated hours.");
                         MetricCell(table.Cell(), "Hours attainment", Pct(report.HoursAttainment), $"{Hours(report.ActualHours)} logged of {Hours(report.PlannedHours)} planned.");
                         MetricCell(table.Cell(), "Utilization", Pct(report.UtilizationPercent), $"{report.ExpectedHoursPerDay:0}h expected on {report.AvailableDays} available days.");
-                        MetricCell(table.Cell(), "Update compliance", Pct(report.UpdateCompliance), $"{report.MissingDays} missing days · {report.LowHourDays} under 6h · {report.BlockedTasks} blocked.");
+                        MetricCell(table.Cell(), "Update compliance", Pct(report.UpdateCompliance), $"{report.MissingDays} missing days · {report.LowHourDays} under 6h · {report.BlockedTasks} on hold.");
                     }
                     else
                     {
                         MetricCell(table.Cell(), "Plan completion", PlanText(report.CompletionPercent, report.PlannedTasks), report.PlannedTasks == 0 ? "Cancelled goals are not counted." : $"{report.CompletedTasks} of {report.PlannedTasks} fully complete, weighted by estimated hours.");
                         MetricCell(table.Cell(), "Planned hours", Hours(report.PlannedHours), "Estimated hours on goals that are not cancelled.");
                         MetricCell(table.Cell(), "Logged hours", Hours(report.ActualHours), report.PlannedHours == 0 ? "No planned hours this month." : $"{Pct(report.HoursAttainment)} of the plan.");
-                        MetricCell(table.Cell(), "Blocked goals", report.BlockedTasks.ToString(CultureInfo.InvariantCulture), "Goals still marked blocked.");
+                        MetricCell(table.Cell(), "Goals on hold", report.BlockedTasks.ToString(CultureInfo.InvariantCulture), "Goals still marked on hold.");
                     }
                 });
 
@@ -325,7 +325,7 @@ public class ExportService : IExportService
             });
             table.Header(header =>
             {
-                foreach (var title in new[] { "Employee", "Plan", "Attainment", "Utilization", "Updates", "Available", "Logged", "Missing", "Low", "Leave", "Holiday", "Blocked" })
+                foreach (var title in new[] { "Employee", "Plan", "Attainment", "Utilization", "Updates", "Available", "Logged", "Missing", "Low", "Leave", "Holiday", "On hold" })
                     HeaderCell(header.Cell(), title, 7.5f);
             });
             foreach (var item in report.Rows)
@@ -395,7 +395,7 @@ public class ExportService : IExportService
             });
             foreach (var item in report.StatusDistribution)
             {
-                BodyCell(table.Cell(), item.Status, 8);
+                BodyCell(table.Cell(), StatusText.Of(item.Status), 8);
                 BodyCell(table.Cell(), item.Count.ToString(CultureInfo.InvariantCulture), 8);
             }
         }
@@ -437,7 +437,7 @@ public class ExportService : IExportService
                         BodyCell(table.Cell(), WorkMetrics.FormatMinutes(entry.DurationMinutes));
                         BodyCell(table.Cell(), entry.MonthlyTaskTitle);
                         BodyCell(table.Cell(), entry.Description);
-                        BodyCell(table.Cell(), entry.Status);
+                        BodyCell(table.Cell(), StatusText.Of(entry.Status));
                     }
                 });
             });
@@ -493,7 +493,7 @@ public class ExportService : IExportService
                                 BodyCell(table.Cell(), WorkMetrics.FormatMinutes(entry.DurationMinutes));
                                 BodyCell(table.Cell(), entry.MonthlyTaskTitle);
                                 BodyCell(table.Cell(), entry.Description);
-                                BodyCell(table.Cell(), entry.Status);
+                                BodyCell(table.Cell(), StatusText.Of(entry.Status));
                             }
                         });
                     });
@@ -552,7 +552,7 @@ public class ExportService : IExportService
                 activities.Cell(row, 5).Value = entry.ProjectName ?? "No project";
                 activities.Cell(row, 6).Value = entry.MonthlyTaskTitle;
                 activities.Cell(row, 7).Value = entry.Description;
-                activities.Cell(row, 8).Value = entry.Status;
+                activities.Cell(row, 8).Value = StatusText.Of(entry.Status);
                 activities.Cell(row, 9).Value = entry.Remarks ?? "";
             }
         }

@@ -116,7 +116,7 @@ export function TeamPlansPage() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 {lead || viewer ? <Link className="font-display text-xl font-semibold" to={`/team/${employee.user.id}`}>{employee.user.name}</Link> : <div className="font-display text-xl font-semibold">{employee.user.name}</div>}
-                <div className="text-xs text-muted">{employee.user.departmentName ?? "No department"} · {employee.plannedTasks} goals · {goalCompletion(employee.completionPercent, employee.plannedTasks)} complete · {employee.blocked} blocked</div>
+                <div className="text-xs text-muted">{employee.user.departmentName ?? "No department"} · {employee.plannedTasks} goals · {goalCompletion(employee.completionPercent, employee.plannedTasks)} complete · {employee.blocked} on hold</div>
               </div>
               <div className="flex gap-2">
                 <Badge value={employee.sheetStatus} />

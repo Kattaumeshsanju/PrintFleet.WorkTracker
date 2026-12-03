@@ -66,7 +66,7 @@ export function ExecutiveReports() {
             <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Plan completion</div><div className="mt-1 font-display text-2xl">{goalCompletion(report.completionPercent, report.plannedTasks)}</div><div className="text-xs text-muted">{monthLabel(report.year, report.month)}</div></div>
             <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Planned hours</div><div className="mt-1 font-display text-2xl">{formatHours(report.plannedHours)}</div></div>
             <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Logged hours</div><div className="mt-1 font-display text-2xl">{formatHours(report.actualHours)}</div><div className="text-xs text-muted">{report.plannedHours === 0 ? "No planned hours this month." : `${report.hoursAttainment}% of the plan`}</div></div>
-            <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Blocked goals</div><div className="mt-1 font-display text-2xl">{report.blockedTasks}</div></div>
+            <div className="rounded-2xl border border-line bg-card p-4"><div className="text-xs text-muted uppercase">Goals on hold</div><div className="mt-1 font-display text-2xl">{report.blockedTasks}</div></div>
           </div>
           {report.includesDailyMetrics ? (
             <section className="rounded-2xl border border-line bg-card p-4">

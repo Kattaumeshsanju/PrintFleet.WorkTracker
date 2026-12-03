@@ -6,6 +6,8 @@ export const PROJECT_STATUSES = ["Active", "OnHold", "Completed", "Cancelled"] a
 const LABELS: Record<string, string> = {
   InProgress: "In Progress",
   OnHold: "On Hold",
+  // Stored as "Blocked"; people see "On Hold".
+  Blocked: "On Hold",
   Ongoing: "Ongoing",
   ProofOfConcept: "Proof of Concept",
   TeamLead: "Team Lead",
