@@ -182,8 +182,21 @@ app.Use(async (context, next) =>
     await next();
 });
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+// index.html is checked with the server on every visit, so an update reaches people straight away.
+// Files under /assets have the build hash in their names and never change, so browsers may keep them for a year.
+var webFiles = new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var headers = context.Context.Response.Headers;
+        if (context.File.Name.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+            headers.CacheControl = "no-cache";
+        else if (context.Context.Request.Path.StartsWithSegments("/assets"))
+            headers.CacheControl = "public, max-age=31536000, immutable";
+    }
+};
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(webFiles);
 app.UseCors("frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -200,7 +213,7 @@ app.MapGet("/api/health", async (AppDbContext db, CancellationToken ct) =>
 // The built web app lives in wwwroot. Any page address that is not an API call or a file gets index.html,
 // so links such as /attendance/reports open directly. Unknown /api addresses still return 404, and so do missing files (nonfile), which also lets the static file middleware serve real ones.
 if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? "", "index.html")))
-    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html");
+    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html", webFiles);
 
 var designTime = AppDomain.CurrentDomain.GetAssemblies()
     .Any(assembly => assembly.GetName().Name == "Microsoft.EntityFrameworkCore.Design");
