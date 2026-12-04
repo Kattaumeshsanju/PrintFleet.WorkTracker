@@ -19,15 +19,34 @@ public static class KpiRules
 
     public static bool IsRating(string measure) => measure == KpiMeasures.Rating;
 
+    /// <summary>Closure days are better when lower; every other measure is better when higher.</summary>
+    public static bool LowerIsBetter(string measure) => measure == KpiMeasures.ClosureDays;
+
+    public static bool NeedsCategory(string measure) => KpiMeasures.NeedCategory.Contains(measure);
+
+    public static bool IsGoalBased(string measure) => KpiMeasures.GoalBased.Contains(measure);
+
     /// <summary>
     /// How much of the target was reached, from 0 to 100. Going past the target does not earn extra,
     /// so one strong KPI cannot hide a weak one. Null when there is nothing to measure yet.
+    /// When lower is better (days to close), meeting the target or beating it scores 100 and
+    /// taking longer scores target ÷ actual, so twice the target scores 50.
     /// </summary>
-    public static decimal? Achievement(decimal? actual, decimal target)
+    public static decimal? Achievement(decimal? actual, decimal target, bool lowerIsBetter = false)
     {
         if (actual is null) return null;
-        if (target <= 0) return 100;
-        return Math.Round(Math.Clamp(actual.Value * 100m / target, 0, 100), 1, MidpointRounding.AwayFromZero);
+        decimal raw;
+        if (lowerIsBetter)
+        {
+            if (actual.Value <= target) return 100;
+            raw = target <= 0 ? 0 : target * 100m / actual.Value;
+        }
+        else
+        {
+            if (target <= 0) return 100;
+            raw = actual.Value * 100m / target;
+        }
+        return Math.Round(Math.Clamp(raw, 0, 100), 1, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>
@@ -70,6 +89,49 @@ public static class KpiRules
         return (Rate(onTime, due), onTime, due);
     }
 
+    /// <summary>
+    /// Schedule adherence in days, as in the HMI KPI format: A = planned days, B = days taken, C = B − A (delay),
+    /// result = (A − C) ÷ A × 100. Days taken run from the planned start to the actual finish, so starting late counts
+    /// as delay (actual start dates are often entered late, so they are not used). Goals still open past their planned
+    /// end count up to <paramref name="asOf"/>. Finishing early goes above 100. Cancelled goals and goals not yet due
+    /// are not counted. Null when nothing can be measured yet.
+    /// </summary>
+    public static (decimal? Percent, int PlannedDays, int ActualDays) ScheduleAdherence(
+        IEnumerable<(string Status, DateOnly PlannedStart, DateOnly PlannedEnd, DateOnly? ActualEnd)> goals, DateOnly asOf)
+    {
+        var planned = 0;
+        var taken = 0;
+        foreach (var goal in goals)
+        {
+            if (!ExecutiveMetrics.CountsTowardPlan(goal.Status)) continue;
+            var completed = goal.Status == TaskStatuses.Completed;
+            if (!completed && goal.PlannedEnd >= asOf) continue;
+            var plannedDays = Days(goal.PlannedStart, goal.PlannedEnd);
+            var finish = completed ? goal.ActualEnd ?? goal.PlannedEnd : asOf;
+            planned += plannedDays;
+            taken += Days(goal.PlannedStart, finish);
+        }
+        if (planned == 0) return (null, 0, 0);
+        var delay = taken - planned;
+        var percent = Math.Max(0m, (planned - delay) * 100m / planned);
+        return (Math.Round(percent, 1, MidpointRounding.AwayFromZero), planned, taken);
+    }
+
+    /// <summary>
+    /// Average days from receiving to closing, for completed goals. The planned start date is the day it was received;
+    /// closing the same day counts as 0 days. Null when nothing was closed yet.
+    /// </summary>
+    public static (decimal? Average, int Closed) ClosureDays(IEnumerable<(string Status, DateOnly PlannedStart, DateOnly? ActualEnd)> goals)
+    {
+        var days = goals.Where(x => x.Status == TaskStatuses.Completed && x.ActualEnd is not null)
+            .Select(x => Math.Max(0, x.ActualEnd!.Value.DayNumber - x.PlannedStart.DayNumber))
+            .ToList();
+        if (days.Count == 0) return (null, 0);
+        return (Math.Round((decimal)days.Average(), 1, MidpointRounding.AwayFromZero), days.Count);
+    }
+
+    private static int Days(DateOnly from, DateOnly to) => Math.Max(1, to.DayNumber - from.DayNumber + 1);
+
     public static decimal? Rate(decimal part, decimal whole)
         => whole <= 0 ? null : Math.Round(part * 100m / whole, 1, MidpointRounding.AwayFromZero);
 
@@ -102,8 +164,8 @@ public static class KpiRules
                && actorDepartmentId == targetDepartmentId;
     }
 
-    public static string Unit(string measure) => IsRating(measure) ? "Rating" : "Percent";
+    public static string Unit(string measure) => IsRating(measure) ? "Rating" : LowerIsBetter(measure) ? "Days" : "Percent";
 
     public static (decimal Min, decimal Max) TargetRange(string measure)
-        => IsRating(measure) ? (MinRating, MaxRating) : (1m, 100m);
+        => IsRating(measure) ? (MinRating, MaxRating) : LowerIsBetter(measure) ? (0m, 60m) : (1m, 100m);
 }

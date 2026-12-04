@@ -9,6 +9,9 @@ public class KpiDefinition
     public Guid Id { get; set; }
     public Guid? DepartmentId { get; set; }
     public Department? Department { get; set; }
+    /// <summary>Optional: only goals in this work category count (for example HMICN/HMICR design changes).</summary>
+    public Guid? WorkCategoryId { get; set; }
+    public WorkCategory? WorkCategory { get; set; }
     public string Name { get; set; } = "";
     public string? Description { get; set; }
     public string Measure { get; set; } = KpiMeasures.PlanCompletion;
@@ -52,10 +55,24 @@ public static class KpiMeasures
     public const string Utilization = "Utilization";
     /// <summary>Working days that were submitted.</summary>
     public const string UpdateCompliance = "UpdateCompliance";
+    /// <summary>Schedule adherence in days: (planned days − days of delay) ÷ planned days.</summary>
+    public const string ScheduleAdherence = "ScheduleAdherence";
+    /// <summary>Number of the month's goals completed ÷ number planned.</summary>
+    public const string TaskCompletion = "TaskCompletion";
+    /// <summary>Goals in the KPI's work category (such as change notes) closed ÷ received.</summary>
+    public const string ClosureRatio = "ClosureRatio";
+    /// <summary>Average days from receiving to closing a goal in the KPI's work category. Lower is better.</summary>
+    public const string ClosureDays = "ClosureDays";
     /// <summary>A 1–5 rating given by the team lead or Admin.</summary>
     public const string Rating = "Rating";
 
-    public static readonly string[] All = [PlanCompletion, OnTimeDelivery, HoursAttainment, Utilization, UpdateCompliance, Rating];
+    public static readonly string[] All = [PlanCompletion, ScheduleAdherence, TaskCompletion, OnTimeDelivery, ClosureRatio, ClosureDays, HoursAttainment, Utilization, UpdateCompliance, Rating];
+
+    /// <summary>Measures that need a work category to know which goals to count.</summary>
+    public static readonly string[] NeedCategory = [ClosureRatio, ClosureDays];
+
+    /// <summary>Measures that read goals, so a work category can narrow them down.</summary>
+    public static readonly string[] GoalBased = [PlanCompletion, ScheduleAdherence, TaskCompletion, OnTimeDelivery, ClosureRatio, ClosureDays];
 }
 
 public static class KpiAppliesTo

@@ -13,6 +13,7 @@ public interface IKpiService
     Task<KpiDefinitionDto> UpdateAsync(Guid id, SaveKpiRequest request, CancellationToken ct);
     Task RemoveAsync(Guid id, CancellationToken ct);
     Task<int> AddStarterSetAsync(CancellationToken ct);
+    Task<int> AddHmiSetAsync(AddKpiSetRequest request, CancellationToken ct);
     Task<KpiScorecardDto> ScorecardAsync(Guid? userId, int year, int month, CancellationToken ct);
     Task<KpiTeamDto> TeamAsync(int year, int month, Guid? departmentId, CancellationToken ct);
     Task<KpiScorecardDto> RateAsync(SaveKpiRatingRequest request, CancellationToken ct);
@@ -38,7 +39,7 @@ public class KpiService : IKpiService
     public async Task<KpiSetupDto> SetupAsync(CancellationToken ct)
     {
         var me = await MeAsync(ct);
-        var query = _db.KpiDefinitions.AsNoTracking().Include(x => x.Department).Where(x => x.IsActive);
+        var query = _db.KpiDefinitions.AsNoTracking().Include(x => x.Department).Include(x => x.WorkCategory).Where(x => x.IsActive);
         if (me.Role is not (Roles.Admin or Roles.Ceo) && !me.OrganizationReports)
             query = query.Where(x => x.DepartmentId == null || x.DepartmentId == me.DepartmentId);
         var rows = await query.ToListAsync(ct);
@@ -50,6 +51,16 @@ public class KpiService : IKpiService
         else if (me.Role == Roles.TeamLead && me.DepartmentId is Guid mine)
             departments = await _db.Departments.AsNoTracking().Where(x => x.Id == mine)
                 .Select(x => new DepartmentOptionDto { Id = x.Id, Name = x.Name }).ToListAsync(ct);
+
+        var departmentIds = departments.Select(x => x.Id).ToList();
+        var categories = await _db.WorkCategories.AsNoTracking()
+            .Where(x => x.IsActive && departmentIds.Contains(x.DepartmentId))
+            .OrderBy(x => x.DisplayOrder).ThenBy(x => x.Name)
+            .Select(x => new { x.DepartmentId, x.Id, x.Name })
+            .ToListAsync(ct);
+        foreach (var department in departments)
+            department.Categories = categories.Where(x => x.DepartmentId == department.Id)
+                .Select(x => new CategoryOptionDto { Id = x.Id, Name = x.Name }).ToList();
 
         return new KpiSetupDto
         {
@@ -65,12 +76,14 @@ public class KpiService : IKpiService
         var departmentId = request.DepartmentId == Guid.Empty ? null : request.DepartmentId;
         await EnsureCanManageAsync(me, departmentId, ct);
         var values = Validate(request);
+        var categoryId = await CategoryAsync(request.WorkCategoryId, values.Measure, departmentId, null, ct);
         var order = await _db.KpiDefinitions.Where(x => x.DepartmentId == departmentId).Select(x => (int?)x.DisplayOrder).MaxAsync(ct) ?? 0;
         var now = DateTime.UtcNow;
         var kpi = new KpiDefinition
         {
             Id = Guid.NewGuid(),
             DepartmentId = departmentId,
+            WorkCategoryId = categoryId,
             Name = values.Name,
             Description = values.Description,
             Measure = values.Measure,
@@ -87,6 +100,7 @@ public class KpiService : IKpiService
         _audit.Stage(AuditActions.Created, "Kpi", kpi.Id, $"Created KPI {kpi.Name}");
         await _db.SaveChangesAsync(ct);
         if (departmentId is Guid id) kpi.Department = await _db.Departments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (categoryId is Guid category) kpi.WorkCategory = await _db.WorkCategories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == category, ct);
         return Map(kpi, me);
     }
 
@@ -96,6 +110,7 @@ public class KpiService : IKpiService
         var kpi = await FindAsync(id, ct);
         await EnsureCanManageAsync(me, kpi.DepartmentId, ct);
         var values = Validate(request);
+        var categoryId = await CategoryAsync(request.WorkCategoryId, values.Measure, kpi.DepartmentId, kpi.WorkCategoryId, ct);
         if (kpi.Measure != values.Measure && KpiRules.IsRating(kpi.Measure) != KpiRules.IsRating(values.Measure)
             && await _db.KpiRatings.AnyAsync(x => x.KpiDefinitionId == id, ct))
             throw new AppException("This KPI already has ratings, so it cannot switch between a rating and a measured value. Remove it and add a new one instead.", StatusCodes.Status409Conflict);
@@ -105,9 +120,11 @@ public class KpiService : IKpiService
         kpi.AppliesTo = values.AppliesTo;
         kpi.Target = values.Target;
         kpi.Weight = values.Weight;
+        kpi.WorkCategoryId = categoryId;
         kpi.UpdatedAt = DateTime.UtcNow;
         _audit.Stage(AuditActions.Updated, "Kpi", kpi.Id, $"Updated KPI {kpi.Name}");
         await _db.SaveChangesAsync(ct);
+        kpi.WorkCategory = categoryId is Guid category ? await _db.WorkCategories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == category, ct) : null;
         return Map(kpi, me);
     }
 
@@ -159,6 +176,77 @@ public class KpiService : IKpiService
         };
         _db.KpiDefinitions.AddRange(set);
         _audit.Stage(AuditActions.Created, "Kpi", null, "Added the starter KPI set");
+        await _db.SaveChangesAsync(ct);
+        return set.Length;
+    }
+
+    public const string HmiChangeCategory = "HMICN/HMICR (design change)";
+
+    /// <summary>
+    /// Adds the HMI design and development KPIs (Intech KPI format) to a department, and the work category used to log
+    /// HMICN/HMICR design changes as goals. Refused when the department already has these KPIs.
+    /// </summary>
+    public async Task<int> AddHmiSetAsync(AddKpiSetRequest request, CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        if (request.DepartmentId == Guid.Empty) throw new AppException("Choose the department.");
+        await EnsureCanManageAsync(me, request.DepartmentId, ct);
+        var departmentId = request.DepartmentId;
+
+        var names = new[] { "On-time HMI feature/release completion", "HMICN/HMICR closure ratio", "HMICN/HMICR closure time", "Planned HMI tasks completed", "Man-days deployment" };
+        if (await _db.KpiDefinitions.AnyAsync(x => x.IsActive && x.DepartmentId == departmentId && names.Contains(x.Name), ct))
+            throw new AppException("This department already has the HMI KPIs.", StatusCodes.Status409Conflict);
+
+        var now = DateTime.UtcNow;
+        var key = CategoryRules.Key(HmiChangeCategory);
+        var category = await _db.WorkCategories.FirstOrDefaultAsync(x => x.DepartmentId == departmentId && x.IsActive && x.NameKey == key, ct);
+        if (category is null)
+        {
+            var categoryOrder = await _db.WorkCategories.Where(x => x.DepartmentId == departmentId).Select(x => (int?)x.DisplayOrder).MaxAsync(ct) ?? 0;
+            category = new WorkCategory
+            {
+                Id = Guid.NewGuid(),
+                DepartmentId = departmentId,
+                Name = HmiChangeCategory,
+                NameKey = key,
+                Description = "HMI change notes and change requests. Log each one as a goal: planned start = the day it was received; mark it Completed when closed.",
+                IsActive = true,
+                DisplayOrder = categoryOrder + 1,
+                CreatedById = _current.UserId,
+                CreatedAt = now
+            };
+            _db.WorkCategories.Add(category);
+            _audit.Stage(AuditActions.Created, "WorkCategory", category.Id, $"Created category {category.Name}");
+        }
+
+        var order = await _db.KpiDefinitions.Where(x => x.DepartmentId == departmentId).Select(x => (int?)x.DisplayOrder).MaxAsync(ct) ?? 0;
+        KpiDefinition Make(string name, string description, string measure, decimal target, Guid? categoryId = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            WorkCategoryId = categoryId,
+            Name = name,
+            Description = description,
+            Measure = measure,
+            AppliesTo = KpiAppliesTo.Everyone,
+            Target = target,
+            Weight = 20,
+            IsActive = true,
+            DisplayOrder = ++order,
+            CreatedById = _current.UserId,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        var set = new[]
+        {
+            Make(names[0], "A = planned days, B = days taken, C = B − A. Score = (A − C) ÷ A. Target 95% or more.", KpiMeasures.ScheduleAdherence, 95),
+            Make(names[1], "HMICN/HMICR closed ÷ received in the month. Target 95% or more.", KpiMeasures.ClosureRatio, 95, category.Id),
+            Make(names[2], "Average days from receiving an HMICN/HMICR to closing it. Target 2 days or less.", KpiMeasures.ClosureDays, 2, category.Id),
+            Make(names[3], "Number of planned HMI features (tasks) completed ÷ planned in the month. Target 95% or more.", KpiMeasures.TaskCompletion, 95),
+            Make(names[4], "Man-days deployed (hours logged ÷ 8) ÷ man-days available (working days, leave excluded). Target 90% or more.", KpiMeasures.Utilization, 90),
+        };
+        _db.KpiDefinitions.AddRange(set);
+        _audit.Stage(AuditActions.Created, "Kpi", null, "Added the HMI KPI set");
         await _db.SaveChangesAsync(ct);
         return set.Length;
     }
@@ -247,7 +335,7 @@ public class KpiService : IKpiService
         if (people.Count == 0) return [];
         var userIds = people.Select(x => x.Id).ToArray();
         var departmentIds = people.Select(x => x.DepartmentId).Distinct().ToList();
-        var kpis = Order(await _db.KpiDefinitions.AsNoTracking()
+        var kpis = Order(await _db.KpiDefinitions.AsNoTracking().Include(x => x.WorkCategory)
             .Where(x => x.IsActive && (x.DepartmentId == null || departmentIds.Contains(x.DepartmentId)))
             .ToListAsync(ct)).ToList();
 
@@ -259,7 +347,7 @@ public class KpiService : IKpiService
 
         var goals = await _db.MonthlyTasks.AsNoTracking()
             .Where(x => userIds.Contains(x.Sheet.UserId) && x.Sheet.Year == year && x.Sheet.Month == month)
-            .Select(x => new { x.Sheet.UserId, x.Status, x.ProgressPercent, x.EstimatedHours, x.PlannedEndDate, x.ActualEndDate })
+            .Select(x => new { x.Sheet.UserId, x.WorkCategoryId, x.Status, x.ProgressPercent, x.EstimatedHours, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate })
             .ToListAsync(ct);
         var goalsByUser = goals.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.ToList());
 
@@ -301,9 +389,7 @@ public class KpiService : IKpiService
             marksByUser.TryGetValue(person.Id, out var marks);
             var days = ReportService.ScoreDays(elapsed, dayMinutes, marks, calendar, person.DepartmentId);
             var loggedHours = WorkMetrics.Hours(dayMinutes?.Values.Sum() ?? 0);
-            var counted = mine.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).ToList();
-            var plannedHours = counted.Sum(x => x.EstimatedHours);
-            var onTime = KpiRules.OnTime(mine.Select(x => (x.Status, x.PlannedEndDate, x.ActualEndDate)), asOf);
+            var plannedHours = mine.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).Sum(x => x.EstimatedHours);
 
             var items = new List<KpiScoreItemDto>();
             foreach (var kpi in kpis.Where(x => KpiRules.AppliesTo(x, person.Role, person.DepartmentId)))
@@ -311,16 +397,49 @@ public class KpiService : IKpiService
                 decimal? actual = null;
                 string? basis = null;
                 KpiRating? rating = null;
+                var kpiGoals = kpi.WorkCategoryId is Guid categoryId && KpiRules.IsGoalBased(kpi.Measure)
+                    ? mine.Where(x => x.WorkCategoryId == categoryId).ToList()
+                    : mine;
+                var counted = kpiGoals.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).ToList();
+                var completed = counted.Count(x => x.Status == TaskStatuses.Completed);
+                var noun = kpi.WorkCategory is null ? "goals" : kpi.WorkCategory.Name;
                 switch (kpi.Measure)
                 {
                     case KpiMeasures.PlanCompletion:
-                        actual = started ? WorkRecords.PlanCompletion(mine.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours))) : null;
-                        basis = counted.Count == 0 ? "No goals in the plan" : $"{counted.Count(x => x.Status == TaskStatuses.Completed)} of {counted.Count} goals completed";
+                        actual = started ? WorkRecords.PlanCompletion(kpiGoals.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours))) : null;
+                        basis = counted.Count == 0 ? "No goals in the plan" : $"{completed} of {counted.Count} {noun} completed";
                         break;
+                    case KpiMeasures.TaskCompletion:
+                        actual = started ? KpiRules.Rate(completed, counted.Count) : null;
+                        basis = counted.Count == 0 ? "No goals in the plan" : $"{completed} of {counted.Count} {noun} completed";
+                        break;
+                    case KpiMeasures.ClosureRatio:
+                        actual = started ? KpiRules.Rate(completed, counted.Count) : null;
+                        basis = counted.Count == 0 ? $"No {noun} received" : $"{completed} of {counted.Count} closed";
+                        break;
+                    case KpiMeasures.ScheduleAdherence:
+                    {
+                        var schedule = KpiRules.ScheduleAdherence(kpiGoals.Select(x => (x.Status, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate)), asOf);
+                        actual = started ? schedule.Percent : null;
+                        var delay = schedule.ActualDays - schedule.PlannedDays;
+                        var verdict = delay > 0 ? $"{delay} days late" : delay < 0 ? $"{-delay} days early" : "on plan";
+                        basis = schedule.PlannedDays == 0 ? "No goals finished or overdue yet" : $"Planned {schedule.PlannedDays} days, took {schedule.ActualDays} ({verdict})";
+                        break;
+                    }
+                    case KpiMeasures.ClosureDays:
+                    {
+                        var closure = KpiRules.ClosureDays(counted.Select(x => (x.Status, x.PlannedStartDate, x.ActualEndDate)));
+                        actual = started ? closure.Average : null;
+                        basis = closure.Closed == 0 ? $"No {noun} closed yet" : $"Average over {closure.Closed} closed";
+                        break;
+                    }
                     case KpiMeasures.OnTimeDelivery:
+                    {
+                        var onTime = KpiRules.OnTime(kpiGoals.Select(x => (x.Status, x.PlannedEndDate, x.ActualEndDate)), asOf);
                         actual = started ? onTime.Percent : null;
-                        basis = onTime.Due == 0 ? "No goals due yet" : $"{onTime.OnTime} of {onTime.Due} goals on time";
+                        basis = onTime.Due == 0 ? "No goals due yet" : $"{onTime.OnTime} of {onTime.Due} {noun} on time";
                         break;
+                    }
                     case KpiMeasures.HoursAttainment:
                         actual = started ? KpiRules.Rate(loggedHours, plannedHours) : null;
                         basis = plannedHours == 0 ? "No planned hours" : $"{loggedHours:0.#}h logged of {plannedHours:0.#}h planned";
@@ -347,10 +466,12 @@ public class KpiService : IKpiService
                     Measure = kpi.Measure,
                     Unit = KpiRules.Unit(kpi.Measure),
                     OrganizationWide = kpi.DepartmentId is null,
+                    LowerIsBetter = KpiRules.LowerIsBetter(kpi.Measure),
+                    WorkCategoryName = KpiRules.IsGoalBased(kpi.Measure) ? kpi.WorkCategory?.Name : null,
                     Target = kpi.Target,
                     Weight = kpi.Weight,
                     Actual = actual,
-                    Achievement = KpiRules.Achievement(actual, kpi.Target),
+                    Achievement = KpiRules.Achievement(actual, kpi.Target, KpiRules.LowerIsBetter(kpi.Measure)),
                     Basis = basis,
                     Comment = rating?.Comment,
                     RatedByName = rating is null ? null : raters.GetValueOrDefault(rating.RatedById),
@@ -401,8 +522,33 @@ public class KpiService : IKpiService
             throw new AppException("Department was not found.", StatusCodes.Status404NotFound);
     }
 
+    /// <summary>
+    /// Checks the work category a KPI counts. Closure measures need one; measures that do not read goals never keep one.
+    /// It must be an active category of the KPI's own department (an inactive one may stay if it was already set).
+    /// </summary>
+    private async Task<Guid?> CategoryAsync(Guid? requested, string measure, Guid? departmentId, Guid? current, CancellationToken ct)
+    {
+        var categoryId = requested == Guid.Empty ? null : requested;
+        if (!KpiRules.IsGoalBased(measure)) return null;
+        if (categoryId is null)
+        {
+            if (KpiRules.NeedsCategory(measure))
+                throw new AppException(departmentId is null
+                    ? "This measure counts one kind of goal, so add it to a department and choose that department's work category."
+                    : "Choose the work category to count, such as HMICN/HMICR.");
+            return null;
+        }
+        if (departmentId is null)
+            throw new AppException("Work categories belong to a department. Add this KPI to a department to count one category.");
+        var category = await _db.WorkCategories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == categoryId, ct)
+            ?? throw new AppException("Work category was not found.", StatusCodes.Status404NotFound);
+        if (category.DepartmentId != departmentId || (!category.IsActive && category.Id != current))
+            throw new AppException("Choose an active work category of this KPI's department.");
+        return category.Id;
+    }
+
     private async Task<KpiDefinition> FindAsync(Guid id, CancellationToken ct)
-        => await _db.KpiDefinitions.Include(x => x.Department).FirstOrDefaultAsync(x => x.Id == id && x.IsActive, ct)
+        => await _db.KpiDefinitions.Include(x => x.Department).Include(x => x.WorkCategory).FirstOrDefaultAsync(x => x.Id == id && x.IsActive, ct)
            ?? throw new AppException("KPI was not found.", StatusCodes.Status404NotFound);
 
     private static (string Name, string? Description, string Measure, string AppliesTo, decimal Target, int Weight) Validate(SaveKpiRequest request)
@@ -416,7 +562,8 @@ public class KpiService : IKpiService
         WorkMetrics.RequireOneOf(request.AppliesTo, KpiAppliesTo.All, "Choose who this KPI applies to.");
         var (min, max) = KpiRules.TargetRange(request.Measure);
         if (request.Target < min || request.Target > max)
-            throw new AppException(KpiRules.IsRating(request.Measure) ? "Set a target rating from 1 to 5." : "Set a target from 1% to 100%.");
+            throw new AppException(KpiRules.IsRating(request.Measure) ? "Set a target rating from 1 to 5."
+                : KpiRules.LowerIsBetter(request.Measure) ? "Set a target from 0 to 60 days." : "Set a target from 1% to 100%.");
         if (request.Weight is < 1 or > 100) throw new AppException("Set a weight from 1 to 100.");
         return (name, description, request.Measure, request.AppliesTo, Math.Round(request.Target, 1, MidpointRounding.AwayFromZero), request.Weight);
     }
@@ -435,6 +582,9 @@ public class KpiService : IKpiService
         Id = kpi.Id,
         DepartmentId = kpi.DepartmentId,
         DepartmentName = kpi.DepartmentId is null ? "All departments" : kpi.Department?.Name ?? "",
+        WorkCategoryId = kpi.WorkCategoryId,
+        WorkCategoryName = kpi.WorkCategory?.Name,
+        LowerIsBetter = KpiRules.LowerIsBetter(kpi.Measure),
         Name = kpi.Name,
         Description = kpi.Description,
         Measure = kpi.Measure,

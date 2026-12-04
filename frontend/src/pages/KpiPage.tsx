@@ -5,16 +5,21 @@ import { Pencil, Plus, Target, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { Button, ConfirmDialog, Empty, Field, inputClass, Loading, Modal, PageHeader, Panel, Stat, useToast } from "../components/ui";
 import { api, errorText } from "../services/api";
-import type { KpiAppliesTo, KpiDefinition, KpiMeasure, KpiScorecard, KpiScoreItem, KpiSetup, KpiTeam } from "../types";
+import type { KpiAppliesTo, KpiDefinition, KpiMeasure, KpiScorecard, KpiScoreItem, KpiSetup, KpiTeam, KpiUnit } from "../types";
 import { canViewOrganization, currentMonthValue, monthLabel, parseMonth } from "../utils/format";
 
-const KPI_MEASURES: { value: KpiMeasure; label: string; hint: string }[] = [
-  { value: "PlanCompletion", label: "Plan completion", hint: "How much of the month's plan was completed, weighted by estimated hours." },
-  { value: "OnTimeDelivery", label: "On-time delivery", hint: "Goals due so far that were completed on or before their planned end date." },
-  { value: "HoursAttainment", label: "Hours against plan", hint: "Logged hours against the planned hours of the month's goals." },
-  { value: "Utilization", label: "Utilisation", hint: "Logged hours against 8 hours on each working day." },
-  { value: "UpdateCompliance", label: "Daily updates on time", hint: "Working days that were submitted." },
-  { value: "Rating", label: "Lead's rating (1–5)", hint: "The team lead (or Admin, for team leads) rates it each month." },
+// goals: reads the month's goals, so it can count one work category. category: must count one work category.
+const KPI_MEASURES: { value: KpiMeasure; label: string; hint: string; goals?: boolean; category?: boolean; unit: KpiUnit; defaultTarget: string }[] = [
+  { value: "PlanCompletion", label: "Plan completion (by hours)", hint: "How much of the month's plan was completed, weighted by estimated hours.", goals: true, unit: "Percent", defaultTarget: "85" },
+  { value: "TaskCompletion", label: "Tasks completed ÷ planned", hint: "Number of the month's goals completed ÷ number planned.", goals: true, unit: "Percent", defaultTarget: "95" },
+  { value: "ScheduleAdherence", label: "On-time completion (days)", hint: "A = planned days, B = days taken, C = B − A. Score = (A − C) ÷ A. Finished and overdue goals count.", goals: true, unit: "Percent", defaultTarget: "95" },
+  { value: "OnTimeDelivery", label: "On-time delivery (goals)", hint: "Goals due so far that were completed on or before their planned end date.", goals: true, unit: "Percent", defaultTarget: "80" },
+  { value: "ClosureRatio", label: "Closure ratio (closed ÷ received)", hint: "Goals of the chosen work category (e.g. HMICN/HMICR) closed ÷ received in the month.", goals: true, category: true, unit: "Percent", defaultTarget: "95" },
+  { value: "ClosureDays", label: "Closure time (days, lower is better)", hint: "Average days from received (planned start) to closed, for the chosen work category. Within the target scores 100%; twice the target scores 50%.", goals: true, category: true, unit: "Days", defaultTarget: "2" },
+  { value: "HoursAttainment", label: "Hours against plan", hint: "Logged hours against the planned hours of the month's goals.", unit: "Percent", defaultTarget: "90" },
+  { value: "Utilization", label: "Man-days deployed (utilisation)", hint: "Man-days deployed (hours logged ÷ 8) ÷ man-days available (working days, leave excluded).", unit: "Percent", defaultTarget: "90" },
+  { value: "UpdateCompliance", label: "Daily updates on time", hint: "Working days that were submitted.", unit: "Percent", defaultTarget: "95" },
+  { value: "Rating", label: "Lead's rating (1–5)", hint: "The team lead (or Admin, for team leads) rates it each month.", unit: "Rating", defaultTarget: "4" },
 ];
 
 const APPLIES_TO: { value: KpiAppliesTo; label: string }[] = [
@@ -27,13 +32,23 @@ function measureLabel(measure: KpiMeasure) {
   return KPI_MEASURES.find((item) => item.value === measure)?.label ?? measure;
 }
 
-function formatValue(value: number | null, unit: KpiScoreItem["unit"]) {
-  if (value === null) return "—";
-  return unit === "Rating" ? `${value} / 5` : `${value}%`;
+function measureInfo(measure: KpiMeasure) {
+  return KPI_MEASURES.find((item) => item.value === measure) ?? KPI_MEASURES[0];
 }
 
-function formatTarget(target: number, unit: KpiScoreItem["unit"]) {
-  return unit === "Rating" ? `${target} / 5` : `${target}%`;
+function days(value: number) {
+  return `${value} ${value === 1 ? "day" : "days"}`;
+}
+
+function formatValue(value: number | null, unit: KpiUnit) {
+  if (value === null) return "—";
+  if (unit === "Rating") return `${value} / 5`;
+  return unit === "Days" ? days(value) : `${value}%`;
+}
+
+function formatTarget(target: number, unit: KpiUnit) {
+  if (unit === "Rating") return `${target} / 5`;
+  return unit === "Days" ? `≤ ${days(target)}` : `${target}%`;
 }
 
 function bandTone(score: number | null) {
@@ -60,7 +75,7 @@ function MonthInput({ value, onChange }: { value: string; onChange: (value: stri
   return <input aria-label="Month" className="rounded-xl border border-line bg-white px-3 py-2 text-sm" type="month" value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
-const scoreHelp = "Each KPI scores how much of its target was reached (0–100%, going past the target does not add extra). The overall score is the weighted average. KPIs with nothing to measure yet are left out.";
+const scoreHelp = "Each KPI scores how much of its target was reached (0–100%, going past the target does not add extra; for closure time, lower is better). The overall score is the weighted average. KPIs with nothing to measure yet are left out.";
 
 // ---------- Scorecard ----------
 
@@ -123,7 +138,7 @@ export function ScorecardView({ card, onChange }: { card: KpiScorecard; onChange
             <li key={item.kpiId} className="py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="font-semibold">{item.name} <span className="text-xs font-normal text-muted">· weight {item.weight}{item.organizationWide ? " · all departments" : ""}</span></div>
+                  <div className="font-semibold">{item.name} <span className="text-xs font-normal text-muted">· weight {item.weight}{item.organizationWide ? " · all departments" : ""}{item.workCategoryName ? ` · counts ${item.workCategoryName}` : ""}</span></div>
                   {item.description ? <div className="text-xs text-muted">{item.description}</div> : null}
                 </div>
                 <div className="text-right text-sm tabular-nums">
@@ -264,7 +279,7 @@ export function TeamScorecardsPage() {
 
 // ---------- Setup ----------
 
-type Draft = { id?: string; departmentId: string; name: string; description: string; measure: KpiMeasure; appliesTo: KpiAppliesTo; target: string; weight: string };
+type Draft = { id?: string; departmentId: string; workCategoryId: string; name: string; description: string; measure: KpiMeasure; appliesTo: KpiAppliesTo; target: string; weight: string };
 
 const ORGANIZATION = "organization";
 
@@ -276,6 +291,7 @@ export function KpiSetupPage() {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<KpiDefinition | null>(null);
+  const [hmiDepartment, setHmiDepartment] = useState<string | null>(null);
 
   const load = useCallback(() => api<KpiSetup>("/api/kpis").then(setSetup).catch((err) => setError(errorText(err))), []);
   useEffect(() => { load(); }, [load]);
@@ -297,12 +313,12 @@ export function KpiSetupPage() {
 
   function openNew() {
     setFormError("");
-    setDraft({ departmentId: defaultDepartment, name: "", description: "", measure: "PlanCompletion", appliesTo: "Everyone", target: "85", weight: "20" });
+    setDraft({ departmentId: defaultDepartment, workCategoryId: "", name: "", description: "", measure: "PlanCompletion", appliesTo: "Everyone", target: "85", weight: "20" });
   }
 
   function openEdit(kpi: KpiDefinition) {
     setFormError("");
-    setDraft({ id: kpi.id, departmentId: kpi.departmentId ?? ORGANIZATION, name: kpi.name, description: kpi.description ?? "", measure: kpi.measure, appliesTo: kpi.appliesTo, target: String(kpi.target), weight: String(kpi.weight) });
+    setDraft({ id: kpi.id, departmentId: kpi.departmentId ?? ORGANIZATION, workCategoryId: kpi.workCategoryId ?? "", name: kpi.name, description: kpi.description ?? "", measure: kpi.measure, appliesTo: kpi.appliesTo, target: String(kpi.target), weight: String(kpi.weight) });
   }
 
   async function save(event: FormEvent) {
@@ -312,6 +328,7 @@ export function KpiSetupPage() {
     setFormError("");
     const body = JSON.stringify({
       departmentId: draft.departmentId === ORGANIZATION ? null : draft.departmentId,
+      workCategoryId: measureInfo(draft.measure).goals && draft.workCategoryId ? draft.workCategoryId : null,
       name: draft.name,
       description: draft.description,
       measure: draft.measure,
@@ -359,7 +376,25 @@ export function KpiSetupPage() {
     }
   }
 
-  const rating = draft?.measure === "Rating";
+  async function addHmi() {
+    if (!hmiDepartment) return;
+    setBusy(true);
+    try {
+      await api("/api/kpis/hmi-set", { method: "POST", body: JSON.stringify({ departmentId: hmiDepartment }) });
+      toast("HMI KPIs added, with the HMICN/HMICR work category.");
+      setHmiDepartment(null);
+      await load();
+    } catch (err) {
+      toast(errorText(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const info = draft ? measureInfo(draft.measure) : null;
+  const draftCategories = draft && draft.departmentId !== ORGANIZATION ? setup.departments.find((department) => department.id === draft.departmentId)?.categories ?? [] : [];
+  const keptCategory = draft?.id && draft.workCategoryId && !draftCategories.some((category) => category.id === draft.workCategoryId)
+    ? setup.kpis.find((kpi) => kpi.id === draft.id)?.workCategoryName : null;
   const hasOrganizationKpis = setup.kpis.some((kpi) => kpi.departmentId === null);
 
   return (
@@ -367,6 +402,7 @@ export function KpiSetupPage() {
       <PageHeader title="KPI setup" subtitle="What each person is measured on, the target, and how much it counts. Organization-wide KPIs apply to every department; a department can add its own on top." actions={
         <>
           {setup.canManageOrganization && !hasOrganizationKpis ? <Button variant="ghost" disabled={busy} onClick={starter}>Add starter set</Button> : null}
+          {setup.departments.length > 0 ? <Button variant="ghost" disabled={busy} onClick={() => setHmiDepartment(setup.departments[0].id)}>Add HMI KPI set</Button> : null}
           {canAdd ? <Button onClick={openNew}><Plus size={16} /> Add KPI</Button> : null}
         </>
       } />
@@ -383,7 +419,7 @@ export function KpiSetupPage() {
                   {group.kpis.map((kpi) => (
                     <tr key={kpi.id} className="border-t border-line align-top">
                       <td className="py-2 pr-3"><div className="font-semibold">{kpi.name}</div>{kpi.description ? <div className="text-xs text-muted">{kpi.description}</div> : null}</td>
-                      <td className="py-2 pr-3">{measureLabel(kpi.measure)}</td>
+                      <td className="py-2 pr-3">{measureLabel(kpi.measure)}{kpi.workCategoryName ? <div className="text-xs text-muted">Counts: {kpi.workCategoryName}</div> : null}</td>
                       <td className="py-2 pr-3">{APPLIES_TO.find((item) => item.value === kpi.appliesTo)?.label}</td>
                       <td className="py-2 pr-3 tabular-nums">{formatTarget(kpi.target, kpi.unit)}</td>
                       <td className="py-2 pr-3 tabular-nums">{kpi.weight}</td>
@@ -411,28 +447,42 @@ export function KpiSetupPage() {
             <Field label="Description" hint="What good looks like, so everyone reads it the same way."><textarea className={inputClass} rows={2} maxLength={500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
             {!draft.id ? (
               <Field label="Department" required>
-                <select className={inputClass} value={draft.departmentId} onChange={(event) => setDraft({ ...draft, departmentId: event.target.value })}>
+                <select className={inputClass} value={draft.departmentId} onChange={(event) => setDraft({ ...draft, departmentId: event.target.value, workCategoryId: "" })}>
                   {setup.canManageOrganization ? <option value={ORGANIZATION}>All departments</option> : null}
                   {setup.departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
                 </select>
               </Field>
             ) : null}
-            <Field label="Measures" required hint={KPI_MEASURES.find((item) => item.value === draft.measure)?.hint}>
+            <Field label="Measures" required hint={info?.hint}>
               <select className={inputClass} value={draft.measure} onChange={(event) => {
-                const measure = event.target.value as KpiMeasure;
-                const toRating = measure === "Rating";
-                setDraft({ ...draft, measure, target: toRating !== (draft.measure === "Rating") ? (toRating ? "4" : "85") : draft.target });
+                const next = measureInfo(event.target.value as KpiMeasure);
+                setDraft({ ...draft, measure: next.value, target: next.unit !== info?.unit ? next.defaultTarget : draft.target });
               }}>
                 {KPI_MEASURES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </Field>
+            {info?.goals ? (
+              draft.departmentId === ORGANIZATION ? (
+                info.category ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">This measure counts one work category, and work categories belong to a department. Choose a department above.</p> : null
+              ) : (
+                <Field label="Work category" required={info.category} hint={info.category ? "Only goals in this category count, e.g. HMICN/HMICR design changes." : "Optional: count only goals in this category."}>
+                  <select className={inputClass} value={draft.workCategoryId} onChange={(event) => setDraft({ ...draft, workCategoryId: event.target.value })}>
+                    <option value="">{info.category ? "Choose a category…" : "All goals"}</option>
+                    {keptCategory ? <option value={draft.workCategoryId}>{keptCategory} (inactive)</option> : null}
+                    {draftCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                  </select>
+                </Field>
+              )
+            ) : null}
             <Field label="Applies to" required>
               <select className={inputClass} value={draft.appliesTo} onChange={(event) => setDraft({ ...draft, appliesTo: event.target.value as KpiAppliesTo })}>
                 {APPLIES_TO.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={rating ? "Target rating (1–5)" : "Target (%)"} required><input className={inputClass} type="number" min={1} max={rating ? 5 : 100} step={rating ? 0.5 : 1} value={draft.target} onChange={(event) => setDraft({ ...draft, target: event.target.value })} /></Field>
+              <Field label={info?.unit === "Rating" ? "Target rating (1–5)" : info?.unit === "Days" ? "Target (days, at most)" : "Target (%)"} required>
+                <input className={inputClass} type="number" min={info?.unit === "Days" ? 0 : 1} max={info?.unit === "Rating" ? 5 : info?.unit === "Days" ? 60 : 100} step={info?.unit === "Percent" ? 1 : 0.5} value={draft.target} onChange={(event) => setDraft({ ...draft, target: event.target.value })} />
+              </Field>
               <Field label="Weight (1–100)" required hint="How much it counts in the overall score."><input className={inputClass} type="number" min={1} max={100} step={1} value={draft.weight} onChange={(event) => setDraft({ ...draft, weight: event.target.value })} /></Field>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -441,6 +491,30 @@ export function KpiSetupPage() {
             </div>
           </form>
         ) : null}
+      </Modal>
+      <Modal open={hmiDepartment !== null} title="Add HMI KPI set" onClose={() => setHmiDepartment(null)}>
+        <div className="space-y-3 text-sm">
+          <p>Adds the five KPIs from the Intech HMI design and development KPI format, weight 20 each:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>On-time HMI feature/release completion: (A − C) ÷ A ≥ 95%</li>
+            <li>HMICN/HMICR closure ratio: closed ÷ received ≥ 95%</li>
+            <li>HMICN/HMICR closure time: ≤ 2 days on average</li>
+            <li>Planned HMI tasks completed ÷ planned ≥ 95%</li>
+            <li>Man-days deployment: deployed ÷ available ≥ 90%</li>
+          </ul>
+          <p className="text-muted">It also adds the work category “HMICN/HMICR (design change)”. Log each change note or request as a goal in that category, with the day it was received as the planned start, and mark it Completed when closed.</p>
+          {setup.departments.length > 1 ? (
+            <Field label="Department" required>
+              <select className={inputClass} value={hmiDepartment ?? ""} onChange={(event) => setHmiDepartment(event.target.value)}>
+                {setup.departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+              </select>
+            </Field>
+          ) : <p>Department: <strong>{setup.departments[0]?.name}</strong></p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setHmiDepartment(null)}>Cancel</Button>
+            <Button type="button" disabled={busy} onClick={addHmi}>{busy ? "Adding…" : "Add KPIs"}</Button>
+          </div>
+        </div>
       </Modal>
       <ConfirmDialog open={removing !== null} title="Remove KPI" body={`Remove "${removing?.name}"? It stops counting in scorecards. Ratings already given are kept.`} confirmLabel="Remove" busy={busy} onConfirm={remove} onClose={() => setRemoving(null)} />
     </div>

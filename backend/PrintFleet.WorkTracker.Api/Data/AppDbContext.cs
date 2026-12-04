@@ -319,6 +319,7 @@ public class AppDbContext : DbContext
         kpi.Property(x => x.Target).HasPrecision(6, 1);
         kpi.Property(x => x.IsActive).HasDefaultValue(true);
         kpi.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+        kpi.HasOne(x => x.WorkCategory).WithMany().HasForeignKey(x => x.WorkCategoryId).OnDelete(DeleteBehavior.Restrict);
 
         var rating = modelBuilder.Entity<KpiRating>();
         rating.HasIndex(x => new { x.KpiDefinitionId, x.UserId, x.Year, x.Month }).IsUnique();

@@ -20,6 +20,78 @@ public class KpiRulesTests
     }
 
     [Fact]
+    public void Lower_is_better_scores_full_marks_within_the_target_and_less_when_slower()
+    {
+        Assert.True(KpiRules.LowerIsBetter(KpiMeasures.ClosureDays));
+        Assert.False(KpiRules.LowerIsBetter(KpiMeasures.ClosureRatio));
+        Assert.Equal(100m, KpiRules.Achievement(1.5m, 2, lowerIsBetter: true));
+        Assert.Equal(100m, KpiRules.Achievement(2, 2, lowerIsBetter: true));
+        Assert.Equal(50m, KpiRules.Achievement(4, 2, lowerIsBetter: true));
+        Assert.Equal(0m, KpiRules.Achievement(3, 0, lowerIsBetter: true));
+        Assert.Null(KpiRules.Achievement(null, 2, lowerIsBetter: true));
+        Assert.Equal("Days", KpiRules.Unit(KpiMeasures.ClosureDays));
+    }
+
+    [Fact]
+    public void Schedule_adherence_follows_the_hmi_format()
+    {
+        var asOf = new DateOnly(2026, 12, 20);
+        var goals = new (string, DateOnly, DateOnly, DateOnly?)[]
+        {
+            // Planned 10 days (1–10), finished on the 12th: took 12, 2 days late.
+            (TaskStatuses.Completed, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 10), new DateOnly(2026, 12, 12)),
+            // Planned 10 days, finished on the 8th: took 8, 2 days early.
+            (TaskStatuses.Completed, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 10), new DateOnly(2026, 12, 8)),
+            (TaskStatuses.InProgress, new DateOnly(2026, 12, 15), new DateOnly(2026, 12, 25), null),  // not due yet
+            (TaskStatuses.Cancelled, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), null),     // not counted
+        };
+        var (percent, planned, taken) = KpiRules.ScheduleAdherence(goals, asOf);
+        Assert.Equal(20, planned);
+        Assert.Equal(20, taken);
+        Assert.Equal(100m, percent);
+
+        // A = 10, B = 15, C = 5 → (10 − 5) ÷ 10 = 50%. Open and overdue: counted up to today.
+        var overdue = new (string, DateOnly, DateOnly, DateOnly?)[]
+        {
+            (TaskStatuses.InProgress, new DateOnly(2026, 12, 6), new DateOnly(2026, 12, 15), null),
+        };
+        Assert.Equal(50m, KpiRules.ScheduleAdherence(overdue, asOf).Percent);
+
+        // Very late: never below zero.
+        var veryLate = new (string, DateOnly, DateOnly, DateOnly?)[]
+        {
+            (TaskStatuses.Completed, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 10)),
+        };
+        Assert.Equal(0m, KpiRules.ScheduleAdherence(veryLate, asOf).Percent);
+        Assert.Null(KpiRules.ScheduleAdherence([], asOf).Percent);
+    }
+
+    [Fact]
+    public void Closure_days_average_from_received_to_closed()
+    {
+        var goals = new (string, DateOnly, DateOnly?)[]
+        {
+            (TaskStatuses.Completed, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 1)),  // same day: 0
+            (TaskStatuses.Completed, new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 5)),  // 3 days
+            (TaskStatuses.InProgress, new DateOnly(2026, 12, 3), null),                      // still open
+        };
+        var (average, closed) = KpiRules.ClosureDays(goals);
+        Assert.Equal(1.5m, average);
+        Assert.Equal(2, closed);
+        Assert.Null(KpiRules.ClosureDays([]).Average);
+    }
+
+    [Fact]
+    public void Closure_measures_need_a_category()
+    {
+        Assert.True(KpiRules.NeedsCategory(KpiMeasures.ClosureRatio));
+        Assert.True(KpiRules.NeedsCategory(KpiMeasures.ClosureDays));
+        Assert.False(KpiRules.NeedsCategory(KpiMeasures.TaskCompletion));
+        Assert.True(KpiRules.IsGoalBased(KpiMeasures.TaskCompletion));
+        Assert.False(KpiRules.IsGoalBased(KpiMeasures.Utilization));
+    }
+
+    [Fact]
     public void The_score_is_a_weighted_average_that_skips_kpis_without_data()
     {
         Assert.Equal(80m, KpiRules.Score([(30, 100m), (20, 50m), (50, null)]));
