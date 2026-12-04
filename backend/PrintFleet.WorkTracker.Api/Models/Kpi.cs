@@ -57,7 +57,7 @@ public static class KpiMeasures
     public const string UpdateCompliance = "UpdateCompliance";
     /// <summary>Schedule adherence in days: (planned days − days of delay) ÷ planned days.</summary>
     public const string ScheduleAdherence = "ScheduleAdherence";
-    /// <summary>Number of the month's goals completed ÷ number planned.</summary>
+    /// <summary>Average progress % of the month's planned goals, each goal counted once (completed = 100%).</summary>
     public const string TaskCompletion = "TaskCompletion";
     /// <summary>Goals in the KPI's work category (such as change notes) closed ÷ received.</summary>
     public const string ClosureRatio = "ClosureRatio";

@@ -82,6 +82,38 @@ public class KpiRulesTests
     }
 
     [Fact]
+    public void Task_progress_averages_each_planned_task_once()
+    {
+        var goals = new (string, int)[]
+        {
+            (TaskStatuses.Completed, 80),   // completed counts 100
+            (TaskStatuses.Completed, 100),
+            (TaskStatuses.InProgress, 50),
+            (TaskStatuses.Planned, 0),
+            (TaskStatuses.Cancelled, 0),    // not counted
+        };
+        var (percent, completed, planned) = KpiRules.TaskProgress(goals);
+        Assert.Equal(62.5m, percent);
+        Assert.Equal(2, completed);
+        Assert.Equal(4, planned);
+        Assert.Null(KpiRules.TaskProgress([]).Percent);
+    }
+
+    [Fact]
+    public void Scores_turn_into_a_one_to_five_rating()
+    {
+        Assert.Equal(5, KpiRules.StarRating(100));
+        Assert.Equal(5, KpiRules.StarRating(90));
+        Assert.Equal(4, KpiRules.StarRating(89.9m));
+        Assert.Equal(4, KpiRules.StarRating(75));
+        Assert.Equal(3, KpiRules.StarRating(60));
+        Assert.Equal(2, KpiRules.StarRating(40));
+        Assert.Equal(1, KpiRules.StarRating(39.9m));
+        Assert.Equal(1, KpiRules.StarRating(0));
+        Assert.Null(KpiRules.StarRating(null));
+    }
+
+    [Fact]
     public void Closure_measures_need_a_category()
     {
         Assert.True(KpiRules.NeedsCategory(KpiMeasures.ClosureRatio));
