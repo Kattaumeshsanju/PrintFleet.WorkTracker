@@ -126,6 +126,7 @@ const navigation: NavSection[] = [
         tabs: [
           { to: "/kpis", label: "My scorecard", roles: ["TeamLead", "TeamMember"] },
           { to: "/kpis/team", label: "Team scorecards", nest: true, roles: ["TeamLead", "Admin", "CEO"] },
+          { to: "/kpis/teams", label: "Team-wise scoring", roles: ["Admin", "CEO"], allow: hasReports },
           { to: "/kpis/setup", label: "Setup", roles: ["TeamLead", "Admin", "CEO"] },
         ],
       },

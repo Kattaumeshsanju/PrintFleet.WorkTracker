@@ -122,3 +122,73 @@ public class KpiTeamDto
     public int? AverageStarRating { get; set; }
     public List<KpiScorecardDto> Rows { get; set; } = [];
 }
+
+/// <summary>Every department's KPI scoring side by side, for the Admin and the organization.</summary>
+public class KpiOrganizationDto
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+    /// <summary>The average score of everyone scored, across all departments.</summary>
+    public decimal? AverageScore { get; set; }
+    public int? AverageStarRating { get; set; }
+    public string? Band { get; set; }
+    public int People { get; set; }
+    public int Scored { get; set; }
+    /// <summary>Departments, best average score first; departments with no scores last.</summary>
+    public List<KpiDepartmentScoreDto> Departments { get; set; } = [];
+}
+
+public class KpiDepartmentScoreDto
+{
+    /// <summary>Empty for people who have no department.</summary>
+    public Guid DepartmentId { get; set; }
+    public string DepartmentName { get; set; } = "";
+    /// <summary>1 for the best average score; null when the department has no score yet.</summary>
+    public int? Rank { get; set; }
+    public List<string> TeamLeads { get; set; } = [];
+    public int People { get; set; }
+    public int Scored { get; set; }
+    public decimal? AverageScore { get; set; }
+    public int? StarRating { get; set; }
+    public string? Band { get; set; }
+    public decimal? HighestScore { get; set; }
+    public decimal? LowestScore { get; set; }
+    /// <summary>People scoring 75 or more.</summary>
+    public int MeetsOrBetter { get; set; }
+    /// <summary>People scoring under 60.</summary>
+    public int NeedAttention { get; set; }
+    public int RatingsDue { get; set; }
+    public int RatingsGiven { get; set; }
+    public List<KpiDepartmentItemDto> Kpis { get; set; } = [];
+    public List<KpiPersonScoreDto> Members { get; set; } = [];
+}
+
+/// <summary>One KPI averaged over the people of a department it applies to.</summary>
+public class KpiDepartmentItemDto
+{
+    public Guid KpiId { get; set; }
+    public string Name { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public bool OrganizationWide { get; set; }
+    public decimal Target { get; set; }
+    public int Weight { get; set; }
+    public decimal? AverageActual { get; set; }
+    public decimal? AverageAchievement { get; set; }
+    public int? StarRating { get; set; }
+    /// <summary>People with data for this KPI, out of the people it applies to.</summary>
+    public int WithData { get; set; }
+    public int AppliesTo { get; set; }
+}
+
+public class KpiPersonScoreDto
+{
+    public Guid UserId { get; set; }
+    public string Name { get; set; } = "";
+    public string? JobTitle { get; set; }
+    public string Role { get; set; } = "";
+    public decimal? Score { get; set; }
+    public int? StarRating { get; set; }
+    public string? Band { get; set; }
+    public int RatingsDue { get; set; }
+    public int RatingsGiven { get; set; }
+}

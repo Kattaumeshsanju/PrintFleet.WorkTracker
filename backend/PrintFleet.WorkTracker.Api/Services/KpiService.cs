@@ -16,6 +16,7 @@ public interface IKpiService
     Task<int> AddHmiSetAsync(AddKpiSetRequest request, CancellationToken ct);
     Task<KpiScorecardDto> ScorecardAsync(Guid? userId, int year, int month, CancellationToken ct);
     Task<KpiTeamDto> TeamAsync(int year, int month, Guid? departmentId, CancellationToken ct);
+    Task<KpiOrganizationDto> DepartmentsAsync(int year, int month, CancellationToken ct);
     Task<KpiScorecardDto> RateAsync(SaveKpiRatingRequest request, CancellationToken ct);
 }
 
@@ -295,6 +296,108 @@ public class KpiService : IKpiService
             Rows = rows
         };
     }
+
+    public async Task<KpiOrganizationDto> DepartmentsAsync(int year, int month, CancellationToken ct)
+    {
+        EnsureMonth(year, month);
+        var me = await MeAsync(ct);
+        if (!(me.Role is Roles.Admin or Roles.Ceo || me.OrganizationReports))
+            throw new AppException("Only the Admin and the organization can compare departments.", StatusCodes.Status403Forbidden);
+
+        var people = await _db.Users.AsNoTracking().Include(x => x.Department)
+            .Where(x => x.IsActive && (x.Role == Roles.TeamMember || x.Role == Roles.TeamLead) && x.Id != _current.UserId)
+            .OrderBy(x => x.Name).ToListAsync(ct);
+        var cards = await BuildAsync(people, year, month, me, ct);
+
+        var departments = people.Zip(cards)
+            .GroupBy(x => x.First.DepartmentId ?? Guid.Empty)
+            .Select(group => DepartmentScore(group.Key, group.First().First.Department?.Name ?? "No department",
+                group.Where(x => x.First.Role == Roles.TeamLead).Select(x => x.First.Name).ToList(),
+                group.Select(x => x.Second).ToList()))
+            .OrderBy(x => x.AverageScore is null).ThenByDescending(x => x.AverageScore).ThenBy(x => x.DepartmentName)
+            .ToList();
+        var rank = 0;
+        foreach (var department in departments.Where(x => x.AverageScore is not null)) department.Rank = ++rank;
+
+        var scores = cards.Where(x => x.Score is not null).Select(x => x.Score!.Value).ToList();
+        var overall = Average(scores);
+        return new KpiOrganizationDto
+        {
+            Year = year,
+            Month = month,
+            AverageScore = overall,
+            AverageStarRating = KpiRules.StarRating(overall),
+            Band = KpiRules.Band(overall),
+            People = cards.Count,
+            Scored = scores.Count,
+            Departments = departments
+        };
+    }
+
+    private static KpiDepartmentScoreDto DepartmentScore(Guid id, string name, List<string> leads, List<KpiScorecardDto> cards)
+    {
+        var scores = cards.Where(x => x.Score is not null).Select(x => x.Score!.Value).ToList();
+        var average = Average(scores);
+        var kpis = cards.SelectMany(x => x.Items)
+            .GroupBy(x => x.KpiId)
+            .Select(items =>
+            {
+                var first = items.First();
+                var achieved = items.Where(x => x.Achievement is not null).Select(x => x.Achievement!.Value).ToList();
+                var achievement = Average(achieved);
+                return new KpiDepartmentItemDto
+                {
+                    KpiId = first.KpiId,
+                    Name = first.Name,
+                    Unit = first.Unit,
+                    OrganizationWide = first.OrganizationWide,
+                    Target = first.Target,
+                    Weight = first.Weight,
+                    AverageActual = Average(items.Where(x => x.Actual is not null).Select(x => x.Actual!.Value).ToList()),
+                    AverageAchievement = achievement,
+                    StarRating = KpiRules.StarRating(achievement),
+                    WithData = achieved.Count,
+                    AppliesTo = items.Count()
+                };
+            })
+            .OrderBy(x => x.OrganizationWide).ThenByDescending(x => x.Weight).ThenBy(x => x.Name)
+            .ToList();
+        return new KpiDepartmentScoreDto
+        {
+            DepartmentId = id,
+            DepartmentName = name,
+            TeamLeads = leads,
+            People = cards.Count,
+            Scored = scores.Count,
+            AverageScore = average,
+            StarRating = KpiRules.StarRating(average),
+            Band = KpiRules.Band(average),
+            HighestScore = scores.Count == 0 ? null : scores.Max(),
+            LowestScore = scores.Count == 0 ? null : scores.Min(),
+            MeetsOrBetter = scores.Count(x => x >= 75),
+            NeedAttention = scores.Count(x => x < 60),
+            RatingsDue = cards.Sum(x => x.RatingsDue),
+            RatingsGiven = cards.Sum(x => x.RatingsGiven),
+            Kpis = kpis,
+            Members = cards
+                .OrderByDescending(x => x.Score ?? -1).ThenBy(x => x.Name)
+                .Select(x => new KpiPersonScoreDto
+                {
+                    UserId = x.UserId,
+                    Name = x.Name,
+                    JobTitle = x.JobTitle,
+                    Role = x.Role,
+                    Score = x.Score,
+                    StarRating = x.StarRating,
+                    Band = x.Band,
+                    RatingsDue = x.RatingsDue,
+                    RatingsGiven = x.RatingsGiven
+                }).ToList()
+        };
+    }
+
+    private static decimal? Average(IReadOnlyCollection<decimal> values)
+        => values.Count == 0 ? null : Math.Round(values.Average(), 1, MidpointRounding.AwayFromZero);
 
     public async Task<KpiScorecardDto> RateAsync(SaveKpiRatingRequest request, CancellationToken ct)
     {

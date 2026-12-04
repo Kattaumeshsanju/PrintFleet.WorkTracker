@@ -663,6 +663,63 @@ export type KpiTeam = {
   rows: KpiScorecard[];
 };
 
+export type KpiDepartmentItem = {
+  kpiId: string;
+  name: string;
+  unit: KpiUnit;
+  organizationWide: boolean;
+  target: number;
+  weight: number;
+  averageActual: number | null;
+  averageAchievement: number | null;
+  starRating: number | null;
+  withData: number;
+  appliesTo: number;
+};
+
+export type KpiPersonScore = {
+  userId: string;
+  name: string;
+  jobTitle: string | null;
+  role: string;
+  score: number | null;
+  starRating: number | null;
+  band: string | null;
+  ratingsDue: number;
+  ratingsGiven: number;
+};
+
+export type KpiDepartmentScore = {
+  departmentId: string;
+  departmentName: string;
+  rank: number | null;
+  teamLeads: string[];
+  people: number;
+  scored: number;
+  averageScore: number | null;
+  starRating: number | null;
+  band: string | null;
+  highestScore: number | null;
+  lowestScore: number | null;
+  meetsOrBetter: number;
+  needAttention: number;
+  ratingsDue: number;
+  ratingsGiven: number;
+  kpis: KpiDepartmentItem[];
+  members: KpiPersonScore[];
+};
+
+export type KpiOrganization = {
+  year: number;
+  month: number;
+  averageScore: number | null;
+  averageStarRating: number | null;
+  band: string | null;
+  people: number;
+  scored: number;
+  departments: KpiDepartmentScore[];
+};
+
 export type ChangeNote = {
   taskId: string;
   userId: string;

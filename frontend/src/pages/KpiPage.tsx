@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Download, Pencil, Plus, Star, Target, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { Button, ConfirmDialog, Empty, Field, inputClass, Loading, Modal, PageHeader, Panel, Stat, useToast } from "../components/ui";
 import { api, downloadFile, errorText } from "../services/api";
-import type { KpiAppliesTo, KpiDefinition, KpiMeasure, KpiScorecard, KpiScoreItem, KpiSetup, KpiTeam, KpiUnit } from "../types";
+import type { KpiAppliesTo, KpiDefinition, KpiDepartmentScore, KpiMeasure, KpiOrganization, KpiScorecard, KpiScoreItem, KpiSetup, KpiTeam, KpiUnit } from "../types";
 import { canViewOrganization, currentMonthValue, monthLabel, parseMonth } from "../utils/format";
 
 // goals: reads the month's goals, so it can count one work category. category: must count one work category.
@@ -253,7 +253,7 @@ export function TeamScorecardsPage() {
   const { user } = useAuth();
   const organization = canViewOrganization(user?.role) || Boolean(user?.organizationReports);
   const [month, setMonth] = useState(() => new URLSearchParams(window.location.search).get("month") ?? currentMonthValue());
-  const [departmentId, setDepartmentId] = useState("");
+  const [departmentId, setDepartmentId] = useState(() => new URLSearchParams(window.location.search).get("departmentId") ?? "");
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [team, setTeam] = useState<KpiTeam | null>(null);
   const [error, setError] = useState("");
@@ -315,6 +315,146 @@ export function TeamScorecardsPage() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// ---------- Team-wise scoring (Admin and the organization) ----------
+
+export function TeamsKpiPage() {
+  const [month, setMonth] = useState(() => new URLSearchParams(window.location.search).get("month") ?? currentMonthValue());
+  const [report, setReport] = useState<KpiOrganization | null>(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+
+  useEffect(() => {
+    const { year, month: monthNumber } = parseMonth(month);
+    setReport(null);
+    setError("");
+    api<KpiOrganization>(`/api/kpis/departments?year=${year}&month=${monthNumber}`)
+      .then(setReport)
+      .catch((err) => setError(errorText(err)));
+  }, [month]);
+
+  const { year, month: monthNumber } = parseMonth(month);
+  const ranked = report?.departments.filter((team) => team.averageScore !== null) ?? [];
+  const best = ranked[0];
+  const attention = report?.departments.reduce((sum, team) => sum + team.needAttention, 0) ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Team-wise scoring" subtitle={`${monthLabel(year, monthNumber)} · every team's KPI score side by side. Open a team to see its KPIs and people.`} actions={
+        <>
+          <MonthInput value={month} onChange={setMonth} />
+          <PdfButton label="Team report PDF" path={`/api/kpis/departments/pdf?year=${year}&month=${monthNumber}`} filename={`kpi-team-report-${year}-${String(monthNumber).padStart(2, "0")}.pdf`} disabled={!report || report.departments.length === 0} />
+        </>
+      } />
+      {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : !report ? <Loading /> : report.departments.length === 0 ? (
+        <Empty title="Nobody to show" body="There are no active employees or team leads." />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Stat label="Organisation score" value={report.averageScore === null ? "—" : String(report.averageScore)} hint={`${report.band ?? "No data yet"}${report.averageStarRating ? ` · rating ${report.averageStarRating}/5` : ""}`} icon={Target} />
+            <Stat label="Teams scored" value={`${ranked.length} of ${report.departments.length}`} hint={`${report.scored} of ${report.people} people have a score`} tone="sky" />
+            <Stat label="Top team" value={best ? String(best.averageScore) : "—"} hint={best ? best.departmentName : "No scores yet"} tone="emerald" />
+            <Stat label="People under 60" value={String(attention)} hint={attention ? "Across all teams" : "Nobody below 60"} tone={attention ? "amber" : "sky"} />
+          </div>
+
+          {ranked.length > 0 ? (
+            <Panel title="Average score by team">
+              <div className="space-y-2">
+                {ranked.map((team) => (
+                  <div key={team.departmentId} className="flex items-center gap-3 text-sm">
+                    <span className="w-44 shrink-0 truncate font-semibold" title={team.departmentName}>{team.departmentName}</span>
+                    <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${barTone(team.averageScore)}`} style={{ width: `${Math.min(100, Math.max(0, team.averageScore ?? 0))}%` }} /></div>
+                    <span className="w-10 text-right font-semibold tabular-nums">{team.averageScore}</span>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          ) : null}
+
+          <div className="overflow-x-auto rounded-2xl border border-line bg-card">
+            <table className="w-full min-w-[880px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs tracking-wide text-muted uppercase">
+                <tr>{["#", "Team", "People scored", "Score", "Rating", "Band", "Range", "75+", "Under 60", "Lead ratings", ""].map((heading, index) => <th key={`${heading}${index}`} className="px-3 py-2">{heading}</th>)}</tr>
+              </thead>
+              <tbody>
+                {report.departments.map((team) => (
+                  <Fragment key={team.departmentId}>
+                    <tr className="border-t border-line">
+                      <td className="px-3 py-2 tabular-nums text-muted">{team.rank ?? "—"}</td>
+                      <td className="px-3 py-2 font-semibold">{team.departmentName}<div className="text-xs font-normal text-muted">{team.teamLeads.length ? `Lead: ${team.teamLeads.join(", ")}` : "No team lead"}</div></td>
+                      <td className="px-3 tabular-nums">{team.scored} of {team.people}</td>
+                      <td className="px-3 font-display text-lg font-bold tabular-nums">{team.averageScore ?? "—"}</td>
+                      <td className="px-3"><StarRating value={team.starRating} /></td>
+                      <td className="px-3"><BandBadge score={team.averageScore} band={team.band} /></td>
+                      <td className="px-3 tabular-nums">{team.lowestScore === null ? "—" : `${team.lowestScore}–${team.highestScore}`}</td>
+                      <td className="px-3 tabular-nums">{team.meetsOrBetter}</td>
+                      <td className={`px-3 tabular-nums ${team.needAttention ? "font-semibold text-rose-700" : ""}`}>{team.needAttention}</td>
+                      <td className="px-3 tabular-nums">{team.ratingsDue === 0 ? "—" : `${team.ratingsGiven} of ${team.ratingsDue}`}</td>
+                      <td className="px-3 text-right whitespace-nowrap"><button type="button" className="font-semibold text-brass hover:underline" onClick={() => setOpen(open === team.departmentId ? null : team.departmentId)}>{open === team.departmentId ? "Hide" : "Details"}</button></td>
+                    </tr>
+                    {open === team.departmentId ? (
+                      <tr className="bg-slate-50/60">
+                        <td colSpan={11} className="px-3 py-3">
+                          <TeamDetail team={team} month={month} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted">A team's score is the average overall KPI score of its people who have data. Range is the lowest to highest person score. {RATING_HELP}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function TeamDetail({ team, month }: { team: KpiDepartmentScore; month: string }) {
+  const teamLink = team.departmentId === "00000000-0000-0000-0000-000000000000" ? `/kpis/team?month=${month}` : `/kpis/team?month=${month}&departmentId=${team.departmentId}`;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div>
+        <div className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">KPIs · team average</div>
+        {team.kpis.length === 0 ? <p className="text-sm text-muted">No KPIs apply to this team yet.</p> : (
+          <div className="space-y-2">
+            {team.kpis.map((kpi) => (
+              <div key={kpi.kpiId} className="text-sm">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-semibold">{kpi.name}{kpi.organizationWide ? <span className="ml-1 text-xs font-normal text-muted">· org-wide</span> : null}</span>
+                  <span className="text-xs whitespace-nowrap text-muted tabular-nums">{formatValue(kpi.averageActual, kpi.unit)} of {formatTarget(kpi.target, kpi.unit)} · {kpi.withData}/{kpi.appliesTo}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200"><div className={`h-full rounded-full ${barTone(kpi.averageAchievement)}`} style={{ width: `${kpi.averageAchievement ?? 0}%` }} /></div>
+                  <span className="w-12 text-right text-xs font-semibold tabular-nums">{kpi.averageAchievement === null ? "—" : `${kpi.averageAchievement}%`}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold tracking-wide text-muted uppercase">People</span>
+          <Link className="text-xs font-semibold text-brass hover:underline" to={teamLink}>Open team scorecards</Link>
+        </div>
+        <table className="w-full text-sm">
+          <tbody>
+            {team.members.map((person) => (
+              <tr key={person.userId} className="border-t border-line first:border-t-0">
+                <td className="py-1.5 pr-2"><Link className="font-semibold hover:underline" to={`/kpis/team/${person.userId}?month=${month}`}>{person.name}</Link><div className="text-xs text-muted">{person.jobTitle ?? (person.role === "TeamLead" ? "Team lead" : "Employee")}</div></td>
+                <td className="pr-2 font-semibold tabular-nums">{person.score ?? "—"}</td>
+                <td className="pr-2"><StarRating value={person.starRating} size={12} /></td>
+                <td><BandBadge score={person.score} band={person.band} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
