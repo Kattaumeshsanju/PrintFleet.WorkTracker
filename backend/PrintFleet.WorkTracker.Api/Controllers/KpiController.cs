@@ -53,6 +53,33 @@ public class KpiController : ControllerBase
     public async Task<ActionResult<KpiTeamDto>> Team([FromQuery] int year, [FromQuery] int month, [FromQuery] Guid? departmentId, CancellationToken ct)
         => Ok(await _kpis.TeamAsync(year, month, departmentId, ct));
 
+    [HttpGet("scorecards/me/pdf")]
+    public async Task<IActionResult> MinePdf([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+        => PersonPdf(await _kpis.ScorecardAsync(null, year, month, ct));
+
+    [HttpGet("scorecards/{userId:guid}/pdf")]
+    public async Task<IActionResult> PersonPdf(Guid userId, [FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+        => PersonPdf(await _kpis.ScorecardAsync(userId, year, month, ct));
+
+    [HttpGet("scorecards/pdf")]
+    public async Task<IActionResult> TeamPdf([FromQuery] int year, [FromQuery] int month, [FromQuery] Guid? departmentId, CancellationToken ct)
+    {
+        var team = await _kpis.TeamAsync(year, month, departmentId, ct);
+        var departments = team.Rows.Select(x => x.DepartmentName).Distinct().ToList();
+        var department = departmentId is not null && departments.Count == 1 ? departments[0] : null;
+        var name = $"kpi-scorecards-{(department is null ? "team" : Slug(department))}-{year}-{month:00}";
+        return File(KpiPdf.Team(team, department), "application/pdf", $"{name}.pdf");
+    }
+
+    private FileContentResult PersonPdf(KpiScorecardDto card)
+        => File(KpiPdf.Scorecard(card), "application/pdf", $"kpi-scorecard-{Slug(card.Name)}-{card.Year}-{card.Month:00}.pdf");
+
+    private static string Slug(string value)
+    {
+        var chars = value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray();
+        return new string(chars).Trim('-');
+    }
+
     [HttpPut("ratings")]
     public async Task<ActionResult<KpiScorecardDto>> Rate(SaveKpiRatingRequest request, CancellationToken ct)
         => Ok(await _kpis.RateAsync(request, ct));
