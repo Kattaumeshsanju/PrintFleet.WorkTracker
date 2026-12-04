@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Pencil, Plus, Star, Target, Trash2 } from "lucide-react";
+import { Download, Pencil, Plus, Star, Target, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { Button, ConfirmDialog, Empty, Field, inputClass, Loading, Modal, PageHeader, Panel, Stat, useToast } from "../components/ui";
-import { api, errorText } from "../services/api";
+import { api, downloadFile, errorText } from "../services/api";
 import type { KpiAppliesTo, KpiDefinition, KpiMeasure, KpiScorecard, KpiScoreItem, KpiSetup, KpiTeam, KpiUnit } from "../types";
 import { canViewOrganization, currentMonthValue, monthLabel, parseMonth } from "../utils/format";
 
@@ -79,6 +79,26 @@ function StarRating({ value, size = 14 }: { value: number | null; size?: number 
       <span className="text-xs font-semibold tabular-nums">{value}/5</span>
     </span>
   );
+}
+
+function PdfButton({ path, filename, label = "PDF", disabled }: { path: string; filename: string; label?: string; disabled?: boolean }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    setBusy(true);
+    try {
+      await downloadFile(path, filename);
+    } catch (err) {
+      toast(errorText(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Button variant="ghost" disabled={busy || disabled} onClick={download}><Download size={16} /> {busy ? "Preparing…" : label}</Button>;
+}
+
+function fileSlug(value: string) {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function BandBadge({ score, band }: { score: number | null; band: string | null }) {
@@ -204,7 +224,7 @@ export function MyScorecardPage() {
   const { year, month: monthNumber } = parseMonth(month);
   return (
     <div className="space-y-4">
-      <PageHeader title="My KPIs" subtitle={`${monthLabel(year, monthNumber)} · your scorecard from your monthly plan, daily updates and your lead's ratings`} actions={<MonthInput value={month} onChange={setMonth} />} />
+      <PageHeader title="My KPIs" subtitle={`${monthLabel(year, monthNumber)} · your scorecard from your monthly plan, daily updates and your lead's ratings`} actions={<><MonthInput value={month} onChange={setMonth} /><PdfButton path={`/api/kpis/scorecards/me/pdf?year=${year}&month=${monthNumber}`} filename={`kpi-scorecard-${year}-${String(monthNumber).padStart(2, "0")}.pdf`} disabled={!card} /></>} />
       {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : card ? <ScorecardView card={card} /> : <Loading />}
     </div>
   );
@@ -220,7 +240,7 @@ export function PersonScorecardPage() {
       <PageHeader
         title={card ? card.name : "Scorecard"}
         subtitle={card ? `${card.jobTitle ?? (card.role === "TeamLead" ? "Team lead" : "Employee")}${card.departmentName ? ` · ${card.departmentName}` : ""} · ${monthLabel(card.year, card.month)}` : undefined}
-        actions={<><MonthInput value={month} onChange={setMonth} /><Link className="rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold" to={`/kpis/team?month=${month}`}>Back to team</Link></>}
+        actions={<><MonthInput value={month} onChange={setMonth} />{card ? <PdfButton path={`/api/kpis/scorecards/${userId}/pdf?year=${card.year}&month=${card.month}`} filename={`kpi-scorecard-${fileSlug(card.name)}-${card.year}-${String(card.month).padStart(2, "0")}.pdf`} /> : null}<Link className="rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold" to={`/kpis/team?month=${month}`}>Back to team</Link></>}
       />
       {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : card ? <ScorecardView card={card} onChange={setCard} /> : <Loading />}
     </div>
@@ -260,6 +280,7 @@ export function TeamScorecardsPage() {
       <PageHeader title="Team KPIs" subtitle={`${monthLabel(year, monthNumber)} · monthly scorecards. Open a person to see each KPI${user?.role === "CEO" ? "" : " and give ratings"}.`} actions={
         <>
           <MonthInput value={month} onChange={setMonth} />
+          <PdfButton label="PDF (all scorecards)" path={`/api/kpis/scorecards/pdf?year=${year}&month=${monthNumber}${departmentId ? `&departmentId=${departmentId}` : ""}`} filename={`kpi-scorecards-${year}-${String(monthNumber).padStart(2, "0")}.pdf`} disabled={!team || team.rows.length === 0} />
           {organization ? <select aria-label="Department" className="rounded-xl border border-line bg-white px-3 py-2 text-sm" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">All departments</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select> : null}
         </>
       } />
