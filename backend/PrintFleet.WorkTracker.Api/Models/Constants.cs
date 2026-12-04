@@ -19,6 +19,13 @@ public static class OrganizationPermissions
     public static readonly string[] Assignable = [Overview, Reports];
 }
 
+/// <summary>Permissions a team lead (or the Admin) gives to people in a department.</summary>
+public static class TeamPermissions
+{
+    /// <summary>Tester: may raise change notes (HMICN/HMICR) into the monthly plans of people in their department.</summary>
+    public const string ChangeNotes = "ChangeNotes";
+}
+
 public static class TaskStatuses
 {
     public const string Planned = "Planned";

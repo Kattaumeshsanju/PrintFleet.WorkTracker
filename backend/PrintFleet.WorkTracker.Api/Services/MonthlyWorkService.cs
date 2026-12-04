@@ -13,6 +13,7 @@ public interface IMonthlyWorkService
     Task<MonthlySheetDto> GetAsync(Guid id, CancellationToken ct);
     Task<TeamPlansDto> TeamAsync(int year, int month, Guid? userId, Guid? projectId, string? status, string? priority, string? search, Guid? departmentId, CancellationToken ct, bool organizationWide = false);
     Task<MonthlyTaskDto> AddTaskAsync(Guid sheetId, SaveTaskRequest request, CancellationToken ct);
+    Task<Guid> AddChangeNoteGoalAsync(Guid userId, Guid categoryId, string title, string? description, string priority, DateOnly received, DateOnly due, decimal estimatedHours, CancellationToken ct);
     Task<MonthlyTaskDto> UpdateTaskAsync(Guid taskId, SaveTaskRequest request, CancellationToken ct);
     Task DeleteTaskAsync(Guid taskId, CancellationToken ct);
     Task<MonthlySheetDto> SetLockAsync(Guid sheetId, bool locked, CancellationToken ct);
@@ -281,6 +282,63 @@ public class MonthlyWorkService : IMonthlyWorkService
         _audit.Stage(AuditActions.Created, "MonthlyTask", task.Id, $"Created task '{task.Title}'");
         await _db.SaveChangesAsync(ct);
         return await MapSingleTaskAsync(task.Id, ct);
+    }
+
+    /// <summary>
+    /// Adds a change note to a person's monthly plan as a goal in the change category, opening the month's plan if
+    /// needed. The caller checks who may do this (ChangeNoteRules). Change notes arrive during the month, so they are
+    /// added even when the plan is locked.
+    /// </summary>
+    public async Task<Guid> AddChangeNoteGoalAsync(Guid userId, Guid categoryId, string title, string? description, string priority, DateOnly received, DateOnly due, decimal estimatedHours, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var sheet = await _db.MonthlyWorkSheets.FirstOrDefaultAsync(x => x.UserId == userId && x.Year == received.Year && x.Month == received.Month, ct);
+        if (sheet is null)
+        {
+            sheet = new MonthlyWorkSheet
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Year = received.Year,
+                Month = received.Month,
+                Status = SheetStatuses.Open,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            _db.MonthlyWorkSheets.Add(sheet);
+            await LinkDepartmentPlanAsync(sheet, ct);
+            _audit.Stage(AuditActions.Created, "MonthlyWorkSheet", sheet.Id, $"Opened {received.Year}-{received.Month:00} work sheet for a change note");
+        }
+        else
+        {
+            var titles = await _db.MonthlyTasks.AsNoTracking().Where(x => x.MonthlyWorkSheetId == sheet.Id)
+                .Select(x => new { x.Title, x.ProjectId, x.Status }).ToListAsync(ct);
+            if (WorkRecords.IsDuplicateGoal(title, null, titles.Select(x => (x.Title, x.ProjectId, x.Status))))
+                throw new AppException("This person's plan already has a change note or goal with that title this month.", StatusCodes.Status409Conflict);
+        }
+
+        var task = new MonthlyTask
+        {
+            Id = Guid.NewGuid(),
+            MonthlyWorkSheetId = sheet.Id,
+            WorkCategoryId = categoryId,
+            Title = title.Trim(),
+            Description = WorkMetrics.Clean(description),
+            Priority = priority,
+            PlannedStartDate = received,
+            PlannedEndDate = due,
+            EstimatedHours = estimatedHours,
+            ProgressPercent = 0,
+            Status = TaskStatuses.Planned,
+            CreatedBy = _current.UserId,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        sheet.UpdatedAt = now;
+        _db.MonthlyTasks.Add(task);
+        _audit.Stage(AuditActions.Created, "MonthlyTask", task.Id, $"Raised change note '{task.Title}' in a monthly plan");
+        await _db.SaveChangesAsync(ct);
+        return task.Id;
     }
 
     public async Task<MonthlyTaskDto> UpdateTaskAsync(Guid taskId, SaveTaskRequest request, CancellationToken ct)
