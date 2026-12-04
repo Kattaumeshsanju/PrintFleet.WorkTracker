@@ -90,6 +90,214 @@ public static class KpiPdf
         }
     }).GeneratePdf();
 
+    /// <summary>The team report: every department side by side, then one page per department with its KPIs and people.</summary>
+    public static byte[] Departments(KpiOrganizationDto report) => Document.Create(container =>
+    {
+        var month = ReportService.MonthName(report.Year, report.Month);
+        container.Page(page =>
+        {
+            Setup(page);
+            page.Header().Column(column =>
+            {
+                column.Item().Text($"KPI team report  ·  {month}").FontSize(18).SemiBold().FontColor(Ink);
+                column.Item().Text("Team-wise scoring across all departments").FontSize(10).FontColor(Muted);
+            });
+            page.Content().PaddingVertical(10).Column(column =>
+            {
+                column.Spacing(10);
+                var scoredTeams = report.Departments.Count(x => x.AverageScore is not null);
+                column.Item().Row(row =>
+                {
+                    row.Spacing(6);
+                    row.RelativeItem().Element(cell => Metric(cell, "Organisation score", Score(report.AverageScore), report.Band ?? "No data yet"));
+                    row.RelativeItem().Element(cell => Metric(cell, "Organisation rating", Rating(report.AverageStarRating), "Average of everyone scored"));
+                    row.RelativeItem().Element(cell => Metric(cell, "Teams scored", $"{scoredTeams} of {report.Departments.Count}", "Departments with a score"));
+                    row.RelativeItem().Element(cell => Metric(cell, "People scored", $"{report.Scored} of {report.People}", "Employees and team leads"));
+                });
+
+                if (report.Departments.Count == 0)
+                {
+                    column.Item().Text("There are no active employees or team leads.").FontColor(Muted);
+                    return;
+                }
+
+                column.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(columns =>
+                    {
+                        columns.ConstantColumn(28);
+                        columns.RelativeColumn(2.6f);
+                        columns.RelativeColumn(2.2f);
+                        columns.RelativeColumn(0.9f);
+                        columns.RelativeColumn(1);
+                        columns.RelativeColumn(1);
+                        columns.RelativeColumn(2);
+                        columns.RelativeColumn(1.4f);
+                        columns.RelativeColumn(0.8f);
+                        columns.RelativeColumn(0.8f);
+                    });
+                    table.Header(header =>
+                    {
+                        foreach (var heading in new[] { "#", "Team", "Team lead", "People", "Score", "Rating", "Band", "Range", "75+", "<60" })
+                            HeaderCell(header.Cell(), heading);
+                    });
+                    foreach (var team in report.Departments)
+                    {
+                        BodyCell(table.Cell(), team.Rank?.ToString(CultureInfo.InvariantCulture) ?? "—");
+                        BodyCell(table.Cell(), team.DepartmentName, bold: true);
+                        BodyCell(table.Cell(), team.TeamLeads.Count == 0 ? "—" : string.Join(", ", team.TeamLeads));
+                        BodyCell(table.Cell(), $"{team.Scored}/{team.People}");
+                        BodyCell(table.Cell(), Score(team.AverageScore), bold: true);
+                        BodyCell(table.Cell(), Rating(team.StarRating));
+                        BodyCell(table.Cell(), team.Band ?? "No data yet");
+                        BodyCell(table.Cell(), team.LowestScore is null ? "—" : $"{Number(team.LowestScore.Value)}–{Number(team.HighestScore!.Value)}");
+                        BodyCell(table.Cell(), team.MeetsOrBetter.ToString(CultureInfo.InvariantCulture));
+                        BodyCell(table.Cell(), team.NeedAttention.ToString(CultureInfo.InvariantCulture));
+                    }
+                });
+
+                var scored = report.Departments.Where(x => x.AverageScore is not null).ToList();
+                if (scored.Count > 0)
+                {
+                    column.Item().PaddingTop(4).Text("Average score by team").SemiBold();
+                    column.Item().Column(bars =>
+                    {
+                        bars.Spacing(4);
+                        foreach (var team in scored)
+                        {
+                            var value = (float)Math.Clamp(team.AverageScore!.Value, 0, 100);
+                            bars.Item().Row(row =>
+                            {
+                                row.ConstantItem(130).AlignMiddle().Text(team.DepartmentName).FontSize(8.5f);
+                                row.RelativeItem().AlignMiddle().Height(11).Row(bar =>
+                                {
+                                    if (value > 0) bar.RelativeItem(value).Background(BarColor(team.AverageScore));
+                                    if (value < 100) bar.RelativeItem(100 - value).Background("#F1EFE9");
+                                });
+                                row.ConstantItem(40).AlignMiddle().AlignRight().Text(Number(team.AverageScore.Value)).FontSize(8.5f).SemiBold();
+                            });
+                        }
+                    });
+                }
+
+                column.Item().Text(text =>
+                {
+                    text.DefaultTextStyle(x => x.FontSize(7.5f).FontColor(Muted));
+                    text.Line("A team's score is the average overall KPI score of its people who have data. Range is the lowest to highest person score.");
+                    text.Line($"Bands: 90+ Outstanding · 75+ Meets expectations · 60+ Needs improvement · below 60 Below expectations. {RatingScale}.");
+                    text.Line("Each team's KPIs and people follow, one page per team.");
+                });
+            });
+            Footer(page, report.Year, report.Month, "KPI team report");
+        });
+
+        foreach (var team in report.Departments)
+        {
+            container.Page(page =>
+            {
+                Setup(page);
+                page.Header().Column(column =>
+                {
+                    column.Item().Text($"{team.DepartmentName}  ·  {month}").FontSize(18).SemiBold();
+                    var lead = team.TeamLeads.Count == 0 ? "No team lead" : $"Team lead: {string.Join(", ", team.TeamLeads)}";
+                    var rank = team.Rank is null ? "Not ranked yet" : $"Rank {team.Rank} of {report.Departments.Count(x => x.Rank is not null)}";
+                    column.Item().Text($"KPI team report  ·  {lead}  ·  {rank}").FontSize(10).FontColor(Muted);
+                });
+                page.Content().PaddingVertical(10).Column(column =>
+                {
+                    column.Spacing(8);
+                    column.Item().Row(row =>
+                    {
+                        row.Spacing(6);
+                        row.RelativeItem().Element(cell => Metric(cell, "Team score", Score(team.AverageScore), team.Band ?? "No data yet"));
+                        row.RelativeItem().Element(cell => Metric(cell, "Team rating", Rating(team.StarRating), $"{team.Scored} of {team.People} people scored"));
+                        row.RelativeItem().Element(cell => Metric(cell, "Meets or better", $"{team.MeetsOrBetter}", team.NeedAttention == 0 ? "Nobody under 60" : $"{team.NeedAttention} under 60"));
+                        row.RelativeItem().Element(cell => Metric(cell, "Lead ratings", team.RatingsDue == 0 ? "None" : $"{team.RatingsGiven} of {team.RatingsDue}", team.RatingsDue > team.RatingsGiven ? "Some ratings are still to come" : "All rated"));
+                    });
+
+                    column.Item().PaddingTop(2).Text("KPIs (team average)").SemiBold();
+                    if (team.Kpis.Count == 0)
+                        column.Item().Text("No KPIs apply to this team yet.").FontColor(Muted);
+                    else
+                        column.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(columns =>
+                            {
+                                columns.RelativeColumn(4);
+                                columns.RelativeColumn(0.9f);
+                                columns.RelativeColumn(1.5f);
+                                columns.RelativeColumn(1.4f);
+                                columns.RelativeColumn(1.3f);
+                                columns.RelativeColumn(1);
+                                columns.RelativeColumn(1.1f);
+                            });
+                            table.Header(header =>
+                            {
+                                foreach (var heading in new[] { "KPI", "Weight", "Target", "Average", "Achieved", "Rating", "Data" })
+                                    HeaderCell(header.Cell(), heading);
+                            });
+                            foreach (var kpi in team.Kpis)
+                            {
+                                table.Cell().BorderBottom(0.5f).BorderColor(Line).Padding(4).Column(stack =>
+                                {
+                                    stack.Item().Text(kpi.Name).SemiBold();
+                                    if (kpi.OrganizationWide) stack.Item().Text("Organization-wide").FontSize(7.5f).FontColor(Muted);
+                                });
+                                BodyCell(table.Cell(), kpi.Weight.ToString(CultureInfo.InvariantCulture));
+                                BodyCell(table.Cell(), Target(kpi.Target, kpi.Unit));
+                                BodyCell(table.Cell(), Value(kpi.AverageActual, kpi.Unit), bold: true);
+                                BodyCell(table.Cell(), kpi.AverageAchievement is null ? "—" : Number(kpi.AverageAchievement.Value) + "%");
+                                BodyCell(table.Cell(), Rating(kpi.StarRating));
+                                BodyCell(table.Cell(), $"{kpi.WithData} of {kpi.AppliesTo}");
+                            }
+                        });
+
+                    column.Item().PaddingTop(4).Text("People").SemiBold();
+                    column.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(columns =>
+                        {
+                            columns.RelativeColumn(3);
+                            columns.RelativeColumn(2.4f);
+                            columns.RelativeColumn(1);
+                            columns.RelativeColumn(1);
+                            columns.RelativeColumn(2);
+                            columns.RelativeColumn(1.3f);
+                        });
+                        table.Header(header =>
+                        {
+                            foreach (var heading in new[] { "Person", "Role", "Score", "Rating", "Band", "Lead ratings" })
+                                HeaderCell(header.Cell(), heading);
+                        });
+                        foreach (var person in team.Members)
+                        {
+                            BodyCell(table.Cell(), person.Name, bold: true);
+                            BodyCell(table.Cell(), person.JobTitle ?? (person.Role == Roles.TeamLead ? "Team lead" : "Employee"));
+                            BodyCell(table.Cell(), Score(person.Score), bold: true);
+                            BodyCell(table.Cell(), Rating(person.StarRating));
+                            BodyCell(table.Cell(), person.Band ?? "No data yet");
+                            BodyCell(table.Cell(), person.RatingsDue == 0 ? "—" : $"{person.RatingsGiven} of {person.RatingsDue}");
+                        }
+                    });
+
+                    column.Item().Text("Average: the KPI's average result over the people with data. Achieved: the average share of the target reached, 0–100%. Data: people with a result, of those the KPI applies to.")
+                        .FontSize(7.5f).FontColor(Muted);
+                });
+                Footer(page, report.Year, report.Month, "KPI team report");
+            });
+        }
+    }).GeneratePdf();
+
+    private static string Score(decimal? value) => value is null ? "—" : Number(value.Value);
+
+    private static string BarColor(decimal? score) => score switch
+    {
+        >= 90 => "#2F855A",
+        >= 75 => "#3B7DD8",
+        >= 60 => "#D69E2E",
+        _ => "#C53030"
+    };
+
     private static void Setup(PageDescriptor page)
     {
         page.Size(PageSizes.A4);
@@ -202,10 +410,10 @@ public static class KpiPdf
         if (bold) span.SemiBold();
     }
 
-    private static void Footer(PageDescriptor page, int year, int month)
+    private static void Footer(PageDescriptor page, int year, int month, string title = "KPI scorecard")
         => page.Footer().Row(row =>
         {
-            row.RelativeItem().Text($"WorkTracker KPI scorecard  ·  {ReportService.MonthName(year, month)}  ·  printed {DateTime.Now:d MMM yyyy}").FontSize(7.5f).FontColor(Muted);
+            row.RelativeItem().Text($"WorkTracker {title}  ·{ReportService.MonthName(year, month)}  ·  printed {DateTime.Now:d MMM yyyy}").FontSize(7.5f).FontColor(Muted);
             row.AutoItem().Text(text =>
             {
                 text.DefaultTextStyle(x => x.FontSize(7.5f).FontColor(Muted));

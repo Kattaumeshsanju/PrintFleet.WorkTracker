@@ -71,6 +71,14 @@ public class KpiController : ControllerBase
         return File(KpiPdf.Team(team, department), "application/pdf", $"{name}.pdf");
     }
 
+    [HttpGet("departments")]
+    public async Task<ActionResult<KpiOrganizationDto>> Departments([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+        => Ok(await _kpis.DepartmentsAsync(year, month, ct));
+
+    [HttpGet("departments/pdf")]
+    public async Task<IActionResult> DepartmentsPdf([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+        => File(KpiPdf.Departments(await _kpis.DepartmentsAsync(year, month, ct)), "application/pdf", $"kpi-team-report-{year}-{month:00}.pdf");
+
     private FileContentResult PersonPdf(KpiScorecardDto card)
         => File(KpiPdf.Scorecard(card), "application/pdf", $"kpi-scorecard-{Slug(card.Name)}-{card.Year}-{card.Month:00}.pdf");
 

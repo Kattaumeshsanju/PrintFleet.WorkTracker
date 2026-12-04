@@ -40,6 +40,7 @@ const ReminderSettingsPage = lazy(() => import("./pages/ReminderSettingsPage").t
 const MyScorecardPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.MyScorecardPage })));
 const TeamScorecardsPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.TeamScorecardsPage })));
 const PersonScorecardPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.PersonScorecardPage })));
+const TeamsKpiPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.TeamsKpiPage })));
 const KpiSetupPage = lazy(() => import("./pages/KpiPage").then((module) => ({ default: module.KpiSetupPage })));
 const AttendancePage = lazy(() => import("./pages/AttendancePage").then((module) => ({ default: module.AttendancePage })));
 
@@ -135,6 +136,9 @@ export default function App() {
             <Route path="reports/team" element={<TeamReportPage />} />
             <Route path="kpis/team" element={<TeamScorecardsPage />} />
             <Route path="kpis/team/:userId" element={<PersonScorecardPage />} />
+          </Route>
+          <Route element={<RequireReports />}>
+            <Route path="kpis/teams" element={<TeamsKpiPage />} />
           </Route>
           <Route element={<RequireOverview />}>
             <Route path="organization" element={<OrganizationPage />} />
