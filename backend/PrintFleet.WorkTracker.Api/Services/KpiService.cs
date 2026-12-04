@@ -242,7 +242,7 @@ public class KpiService : IKpiService
             Make(names[0], "A = planned days, B = days taken, C = B − A. Score = (A − C) ÷ A. Target 95% or more.", KpiMeasures.ScheduleAdherence, 95),
             Make(names[1], "HMICN/HMICR closed ÷ received in the month. Target 95% or more.", KpiMeasures.ClosureRatio, 95, category.Id),
             Make(names[2], "Average days from receiving an HMICN/HMICR to closing it. Target 2 days or less.", KpiMeasures.ClosureDays, 2, category.Id),
-            Make(names[3], "Number of planned HMI features (tasks) completed ÷ planned in the month. Target 95% or more.", KpiMeasures.TaskCompletion, 95),
+            Make(names[3], "Average progress % of the month's planned HMI features (tasks); a completed task counts 100%. Target 95% or more.", KpiMeasures.TaskCompletion, 95),
             Make(names[4], "Man-days deployed (hours logged ÷ 8) ÷ man-days available (working days, leave excluded). Target 90% or more.", KpiMeasures.Utilization, 90),
         };
         _db.KpiDefinitions.AddRange(set);
@@ -285,11 +285,13 @@ public class KpiService : IKpiService
         var people = await query.OrderBy(x => x.Name).ToListAsync(ct);
         var rows = await BuildAsync(people, year, month, me, ct);
         var scored = rows.Where(x => x.Score is not null).Select(x => x.Score!.Value).ToList();
+        decimal? average = scored.Count == 0 ? null : Math.Round(scored.Average(), 1, MidpointRounding.AwayFromZero);
         return new KpiTeamDto
         {
             Year = year,
             Month = month,
-            AverageScore = scored.Count == 0 ? null : Math.Round(scored.Average(), 1, MidpointRounding.AwayFromZero),
+            AverageScore = average,
+            AverageStarRating = KpiRules.StarRating(average),
             Rows = rows
         };
     }
@@ -410,9 +412,12 @@ public class KpiService : IKpiService
                         basis = counted.Count == 0 ? "No goals in the plan" : $"{completed} of {counted.Count} {noun} completed";
                         break;
                     case KpiMeasures.TaskCompletion:
-                        actual = started ? KpiRules.Rate(completed, counted.Count) : null;
-                        basis = counted.Count == 0 ? "No goals in the plan" : $"{completed} of {counted.Count} {noun} completed";
+                    {
+                        var progress = KpiRules.TaskProgress(kpiGoals.Select(x => (x.Status, x.ProgressPercent)));
+                        actual = started ? progress.Percent : null;
+                        basis = progress.Planned == 0 ? "No goals in the plan" : $"Average progress of {progress.Planned} planned {noun} ({progress.Completed} completed)";
                         break;
+                    }
                     case KpiMeasures.ClosureRatio:
                         actual = started ? KpiRules.Rate(completed, counted.Count) : null;
                         basis = counted.Count == 0 ? $"No {noun} received" : $"{completed} of {counted.Count} closed";
@@ -458,6 +463,7 @@ public class KpiService : IKpiService
                         basis = rating is null ? "Not rated yet" : null;
                         break;
                 }
+                var achievement = KpiRules.Achievement(actual, kpi.Target, KpiRules.LowerIsBetter(kpi.Measure));
                 items.Add(new KpiScoreItemDto
                 {
                     KpiId = kpi.Id,
@@ -471,7 +477,8 @@ public class KpiService : IKpiService
                     Target = kpi.Target,
                     Weight = kpi.Weight,
                     Actual = actual,
-                    Achievement = KpiRules.Achievement(actual, kpi.Target, KpiRules.LowerIsBetter(kpi.Measure)),
+                    Achievement = achievement,
+                    StarRating = KpiRules.StarRating(achievement),
                     Basis = basis,
                     Comment = rating?.Comment,
                     RatedByName = rating is null ? null : raters.GetValueOrDefault(rating.RatedById),
@@ -491,6 +498,7 @@ public class KpiService : IKpiService
                 Month = month,
                 Score = score,
                 Band = KpiRules.Band(score),
+                StarRating = KpiRules.StarRating(score),
                 WeightTotal = items.Sum(x => x.Weight),
                 RatingsDue = items.Count(x => x.Measure == KpiMeasures.Rating),
                 RatingsGiven = items.Count(x => x.Measure == KpiMeasures.Rating && x.Actual is not null),

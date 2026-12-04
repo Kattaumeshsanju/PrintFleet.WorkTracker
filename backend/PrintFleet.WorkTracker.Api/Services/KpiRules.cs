@@ -61,6 +61,33 @@ public static class KpiRules
         return Math.Round(counted.Sum(x => x.Weight * x.Achievement!.Value) / weights, 1, MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>
+    /// A 1–5 rating for a score or a KPI's achievement: 90+ = 5, 75+ = 4, 60+ = 3, 40+ = 2, below 40 = 1.
+    /// Null when there is nothing to rate yet.
+    /// </summary>
+    public static int? StarRating(decimal? score) => score switch
+    {
+        null => null,
+        >= 90 => 5,
+        >= 75 => 4,
+        >= 60 => 3,
+        >= 40 => 2,
+        _ => 1
+    };
+
+    /// <summary>
+    /// Average progress of the planned goals, each counted once whatever its hours: a completed goal counts 100%,
+    /// an unfinished one its progress %. Cancelled goals are not counted. Null without goals.
+    /// </summary>
+    public static (decimal? Percent, int Completed, int Planned) TaskProgress(IEnumerable<(string Status, int ProgressPercent)> goals)
+    {
+        var progress = goals.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status))
+            .Select(x => x.Status == TaskStatuses.Completed ? 100 : Math.Clamp(x.ProgressPercent, 0, 100))
+            .ToList();
+        if (progress.Count == 0) return (null, 0, 0);
+        return (Math.Round((decimal)progress.Average(), 1, MidpointRounding.AwayFromZero), progress.Count(x => x == 100), progress.Count);
+    }
+
     public static string? Band(decimal? score) => score switch
     {
         null => null,

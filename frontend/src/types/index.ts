@@ -629,6 +629,7 @@ export type KpiScoreItem = {
   weight: number;
   actual: number | null;
   achievement: number | null;
+  starRating: number | null;
   basis?: string | null;
   comment?: string | null;
   ratedByName?: string | null;
@@ -645,6 +646,7 @@ export type KpiScorecard = {
   month: number;
   score: number | null;
   band: string | null;
+  starRating: number | null;
   weightTotal: number;
   ratingsDue: number;
   ratingsGiven: number;
@@ -656,5 +658,6 @@ export type KpiTeam = {
   year: number;
   month: number;
   averageScore: number | null;
+  averageStarRating: number | null;
   rows: KpiScorecard[];
 };

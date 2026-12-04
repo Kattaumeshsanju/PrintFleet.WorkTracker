@@ -85,6 +85,8 @@ public class KpiScoreItemDto
     public decimal? Actual { get; set; }
     /// <summary>How much of the target was reached, 0–100.</summary>
     public decimal? Achievement { get; set; }
+    /// <summary>The achievement as a 1–5 rating.</summary>
+    public int? StarRating { get; set; }
     /// <summary>What the number is based on, such as "8 of 10 goals due".</summary>
     public string? Basis { get; set; }
     public string? Comment { get; set; }
@@ -103,6 +105,8 @@ public class KpiScorecardDto
     public int Month { get; set; }
     public decimal? Score { get; set; }
     public string? Band { get; set; }
+    /// <summary>The overall score as a 1–5 rating.</summary>
+    public int? StarRating { get; set; }
     public int WeightTotal { get; set; }
     public int RatingsDue { get; set; }
     public int RatingsGiven { get; set; }
@@ -115,5 +119,6 @@ public class KpiTeamDto
     public int Year { get; set; }
     public int Month { get; set; }
     public decimal? AverageScore { get; set; }
+    public int? AverageStarRating { get; set; }
     public List<KpiScorecardDto> Rows { get; set; } = [];
 }

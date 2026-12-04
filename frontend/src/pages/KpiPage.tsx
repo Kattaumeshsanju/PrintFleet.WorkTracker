@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Pencil, Plus, Target, Trash2 } from "lucide-react";
+import { Pencil, Plus, Star, Target, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { Button, ConfirmDialog, Empty, Field, inputClass, Loading, Modal, PageHeader, Panel, Stat, useToast } from "../components/ui";
 import { api, errorText } from "../services/api";
@@ -11,7 +11,7 @@ import { canViewOrganization, currentMonthValue, monthLabel, parseMonth } from "
 // goals: reads the month's goals, so it can count one work category. category: must count one work category.
 const KPI_MEASURES: { value: KpiMeasure; label: string; hint: string; goals?: boolean; category?: boolean; unit: KpiUnit; defaultTarget: string }[] = [
   { value: "PlanCompletion", label: "Plan completion (by hours)", hint: "How much of the month's plan was completed, weighted by estimated hours.", goals: true, unit: "Percent", defaultTarget: "85" },
-  { value: "TaskCompletion", label: "Tasks completed ÷ planned", hint: "Number of the month's goals completed ÷ number planned.", goals: true, unit: "Percent", defaultTarget: "95" },
+  { value: "TaskCompletion", label: "Planned tasks progress (average %)", hint: "Average progress % of the month's planned goals, each goal counted once: a completed goal counts 100%, one at 60% counts 60%.", goals: true, unit: "Percent", defaultTarget: "95" },
   { value: "ScheduleAdherence", label: "On-time completion (days)", hint: "A = planned days, B = days taken, C = B − A. Score = (A − C) ÷ A. Finished and overdue goals count.", goals: true, unit: "Percent", defaultTarget: "95" },
   { value: "OnTimeDelivery", label: "On-time delivery (goals)", hint: "Goals due so far that were completed on or before their planned end date.", goals: true, unit: "Percent", defaultTarget: "80" },
   { value: "ClosureRatio", label: "Closure ratio (closed ÷ received)", hint: "Goals of the chosen work category (e.g. HMICN/HMICR) closed ÷ received in the month.", goals: true, category: true, unit: "Percent", defaultTarget: "95" },
@@ -67,6 +67,20 @@ function barTone(achievement: number | null) {
   return "bg-rose-500";
 }
 
+const RATING_HELP = "Rating 1–5: 90%+ = 5, 75%+ = 4, 60%+ = 3, 40%+ = 2, below 40% = 1.";
+
+function StarRating({ value, size = 14 }: { value: number | null; size?: number }) {
+  if (value === null) return <span className="text-muted">—</span>;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap" title={RATING_HELP} aria-label={`Rating ${value} of 5`}>
+      <span className="inline-flex" aria-hidden="true">
+        {[1, 2, 3, 4, 5].map((n) => <Star key={n} size={size} className={n <= value ? "fill-amber-400 text-amber-400" : "text-slate-300"} />)}
+      </span>
+      <span className="text-xs font-semibold tabular-nums">{value}/5</span>
+    </span>
+  );
+}
+
 function BandBadge({ score, band }: { score: number | null; band: string | null }) {
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ring-inset ${bandTone(score)}`}>{band ?? "No data yet"}</span>;
 }
@@ -75,7 +89,7 @@ function MonthInput({ value, onChange }: { value: string; onChange: (value: stri
   return <input aria-label="Month" className="rounded-xl border border-line bg-white px-3 py-2 text-sm" type="month" value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
-const scoreHelp = "Each KPI scores how much of its target was reached (0–100%, going past the target does not add extra; for closure time, lower is better). The overall score is the weighted average. KPIs with nothing to measure yet are left out.";
+const scoreHelp = "Each KPI scores how much of its target was reached (0–100%, going past the target does not add extra; for closure time, lower is better). The overall score is the weighted average. KPIs with nothing to measure yet are left out. " + RATING_HELP;
 
 // ---------- Scorecard ----------
 
@@ -122,8 +136,13 @@ export function ScorecardView({ card, onChange }: { card: KpiScorecard; onChange
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Overall score" value={card.score === null ? "—" : `${card.score}`} hint="Out of 100" icon={Target} />
+        <div className="rounded-2xl border border-line bg-card px-4 py-4 shadow-[var(--shadow-card)]">
+          <div className="text-xs font-medium text-muted">Rating</div>
+          <div className="mt-2"><StarRating value={card.starRating} size={18} /></div>
+          <div className="mt-2 text-xs text-muted">90+ = 5 · 75+ = 4 · 60+ = 3 · 40+ = 2</div>
+        </div>
         <div className="rounded-2xl border border-line bg-card px-4 py-4 shadow-[var(--shadow-card)]">
           <div className="text-xs font-medium text-muted">Rating band</div>
           <div className="mt-2"><BandBadge score={card.score} band={card.band} /></div>
@@ -151,6 +170,7 @@ export function ScorecardView({ card, onChange }: { card: KpiScorecard; onChange
                   <div className={`h-full rounded-full ${barTone(item.achievement)}`} style={{ width: `${item.achievement ?? 0}%` }} />
                 </div>
                 <span className="w-14 text-right text-xs font-semibold tabular-nums">{item.achievement === null ? "—" : `${item.achievement}%`}</span>
+                <span className="w-24 text-right"><StarRating value={item.starRating} size={12} /></span>
               </div>
               <div className="mt-1 text-xs text-muted">
                 {item.basis ?? null}
@@ -248,14 +268,14 @@ export function TeamScorecardsPage() {
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Stat label="Average score" value={team.averageScore === null ? "—" : String(team.averageScore)} hint={`${scored} of ${team.rows.length} people have a score`} icon={Target} />
+            <Stat label="Average score" value={team.averageScore === null ? "—" : String(team.averageScore)} hint={`${scored} of ${team.rows.length} people have a score${team.averageStarRating ? ` · rating ${team.averageStarRating}/5` : ""}`} icon={Target} />
             <Stat label="Meets or better" value={String(team.rows.filter((row) => (row.score ?? 0) >= 75).length)} hint="Score of 75 or more" tone="emerald" />
             <Stat label="Ratings to give" value={String(pending)} hint={pending === 0 ? "Nothing waiting on you" : "Open a person to rate them"} tone={pending ? "amber" : "sky"} />
           </div>
           <div className="overflow-x-auto rounded-2xl border border-line bg-card">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-slate-50 text-xs tracking-wide text-muted uppercase">
-                <tr>{["Person", "Department", "Score", "Band", "Ratings", ""].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr>
+                <tr>{["Person", "Department", "Score", "Rating", "Band", "Lead ratings", ""].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr>
               </thead>
               <tbody>
                 {team.rows.map((row) => (
@@ -263,6 +283,7 @@ export function TeamScorecardsPage() {
                     <td className="px-3 py-2 font-semibold">{row.name}<div className="text-xs font-normal text-muted">{row.jobTitle ?? (row.role === "TeamLead" ? "Team lead" : "Employee")}</div></td>
                     <td className="px-3">{row.departmentName ?? "—"}</td>
                     <td className="px-3 font-display text-lg font-bold tabular-nums">{row.score ?? "—"}</td>
+                    <td className="px-3"><StarRating value={row.starRating} /></td>
                     <td className="px-3"><BandBadge score={row.score} band={row.band} /></td>
                     <td className="px-3 tabular-nums">{row.ratingsDue === 0 ? "—" : `${row.ratingsGiven} of ${row.ratingsDue}`}{row.canRate && row.ratingsGiven < row.ratingsDue ? <span className="ml-1 text-xs text-amber-700">· to rate</span> : null}</td>
                     <td className="px-3 text-right"><Link className="font-semibold text-brass hover:underline" to={`/kpis/team/${row.userId}?month=${month}`}>{row.canRate && row.ratingsGiven < row.ratingsDue ? "Rate" : "Open"}</Link></td>
