@@ -76,6 +76,8 @@ public class AuthService : IAuthService
         var grants = await _db.UserPermissions.AsNoTracking().Where(x => x.UserId == user.Id).Select(x => x.Permission).ToListAsync(ct);
         dto.OrganizationOverview = AccessRules.Overview(user.Role, grants.Contains(OrganizationPermissions.Overview));
         dto.OrganizationReports = AccessRules.Reports(user.Role, grants.Contains(OrganizationPermissions.Reports));
+        dto.ChangeNotes = user.Role is Roles.Admin or Roles.TeamLead
+                          || (user.Role == Roles.TeamMember && user.DepartmentId is not null && grants.Contains(TeamPermissions.ChangeNotes));
         return dto;
     }
 

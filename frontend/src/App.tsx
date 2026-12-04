@@ -11,6 +11,7 @@ import { ActivatePage } from "./pages/ActivatePage";
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((module) => ({ default: module.DashboardPage })));
 const DailyPage = lazy(() => import("./pages/DailyPage").then((module) => ({ default: module.DailyPage })));
 const MonthlyPlanPage = lazy(() => import("./pages/MonthlyPlanPage").then((module) => ({ default: module.MonthlyPlanPage })));
+const ChangeNotesPage = lazy(() => import("./pages/ChangeNotesPage").then((module) => ({ default: module.ChangeNotesPage })));
 const TeamPlansPage = lazy(() => import("./pages/TeamPlansPage").then((module) => ({ default: module.TeamPlansPage })));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage").then((module) => ({ default: module.ProjectsPage })));
 const InitiativesPage = lazy(() => import("./pages/InitiativesPage").then((module) => ({ default: module.InitiativesPage })));
@@ -112,6 +113,7 @@ export default function App() {
           <Route index element={<Home />} />
           <Route path="monthly-plan" element={<MonthlyPlanPage />} />
           <Route path="plans" element={<TeamPlansPage />} />
+          <Route path="change-notes" element={<ChangeNotesPage />} />
           <Route path="daily" element={<DailyPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="initiatives" element={<InitiativesPage />} />

@@ -7,6 +7,7 @@ export type Access = {
   role?: Role | null;
   organizationOverview?: boolean;
   organizationReports?: boolean;
+  changeNotes?: boolean;
 };
 
 type Gate = {
@@ -74,6 +75,7 @@ const navigation: NavSection[] = [
           { to: "/my-team", label: "Manage team", roles: ["TeamLead"] },
           { to: "/team-today", label: "Today", roles: ["Admin"] },
           { to: "/plans", label: "Monthly plan", roles: people },
+          { to: "/change-notes", label: "Change notes", roles: people, allow: (access) => access.role === "Admin" || access.role === "TeamLead" || Boolean(access.changeNotes) },
           { to: "/my-team/history", label: "Notices", roles: ["TeamLead"] },
           { to: "/team-notices", label: "Notices", roles: ["Admin"] },
         ],

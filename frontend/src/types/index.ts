@@ -22,6 +22,7 @@ export type User = {
   createdAt: string;
   organizationOverview?: boolean;
   organizationReports?: boolean;
+  changeNotes?: boolean;
 };
 
 export type OrganizationPerson = {
@@ -660,4 +661,35 @@ export type KpiTeam = {
   averageScore: number | null;
   averageStarRating: number | null;
   rows: KpiScorecard[];
+};
+
+export type ChangeNote = {
+  taskId: string;
+  userId: string;
+  userName: string;
+  categoryName: string;
+  title: string;
+  description?: string | null;
+  priority: string;
+  receivedDate: string;
+  dueDate: string;
+  closedDate?: string | null;
+  status: string;
+  progressPercent: number;
+  daysToClose?: number | null;
+  overdue: boolean;
+  raisedByName?: string | null;
+  raisedAt: string;
+};
+
+export type ChangeNotes = {
+  year: number;
+  month: number;
+  departmentId: string;
+  departmentName: string;
+  departments: { id: string; name: string }[];
+  canManageTesters: boolean;
+  categories: { id: string; name: string }[];
+  members: { id: string; name: string; role: Role; jobTitle?: string | null; isTester: boolean; canSetTester: boolean }[];
+  notes: ChangeNote[];
 };

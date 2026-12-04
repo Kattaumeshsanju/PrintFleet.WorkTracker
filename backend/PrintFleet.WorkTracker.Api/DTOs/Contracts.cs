@@ -94,6 +94,8 @@ public class UserDto
     public DateTime CreatedAt { get; set; }
     public bool OrganizationOverview { get; set; }
     public bool OrganizationReports { get; set; }
+    /// <summary>True when this person can open the change notes page (team leads, the Admin and testers).</summary>
+    public bool ChangeNotes { get; set; }
 }
 
 public class SaveUserRequest
