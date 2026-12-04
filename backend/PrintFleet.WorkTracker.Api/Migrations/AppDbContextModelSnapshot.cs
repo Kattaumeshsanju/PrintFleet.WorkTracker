@@ -819,7 +819,12 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                     b.Property<int>("Weight")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("WorkCategoryId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("WorkCategoryId");
 
                     b.HasIndex("DepartmentId", "IsActive");
 
@@ -1772,7 +1777,14 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("PrintFleet.WorkTracker.Api.Models.WorkCategory", "WorkCategory")
+                        .WithMany()
+                        .HasForeignKey("WorkCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Department");
+
+                    b.Navigation("WorkCategory");
                 });
 
             modelBuilder.Entity("PrintFleet.WorkTracker.Api.Models.KpiRating", b =>

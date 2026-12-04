@@ -5,6 +5,9 @@ public class KpiDefinitionDto
     public Guid Id { get; set; }
     public Guid? DepartmentId { get; set; }
     public string DepartmentName { get; set; } = "";
+    public Guid? WorkCategoryId { get; set; }
+    public string? WorkCategoryName { get; set; }
+    public bool LowerIsBetter { get; set; }
     public string Name { get; set; } = "";
     public string? Description { get; set; }
     public string Measure { get; set; } = "";
@@ -29,11 +32,25 @@ public class DepartmentOptionDto
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>Active work categories of this department, for KPIs that count one kind of goal.</summary>
+    public List<CategoryOptionDto> Categories { get; set; } = [];
+}
+
+public class CategoryOptionDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public class AddKpiSetRequest
+{
+    public Guid DepartmentId { get; set; }
 }
 
 public class SaveKpiRequest
 {
     public Guid? DepartmentId { get; set; }
+    public Guid? WorkCategoryId { get; set; }
     public string Name { get; set; } = "";
     public string? Description { get; set; }
     public string Measure { get; set; } = "";
@@ -60,9 +77,11 @@ public class KpiScoreItemDto
     public string Measure { get; set; } = "";
     public string Unit { get; set; } = "";
     public bool OrganizationWide { get; set; }
+    public bool LowerIsBetter { get; set; }
+    public string? WorkCategoryName { get; set; }
     public decimal Target { get; set; }
     public int Weight { get; set; }
-    /// <summary>The measured value: a percentage, or the 1–5 rating. Null when there is nothing to measure yet.</summary>
+    /// <summary>The measured value: a percentage, days, or the 1–5 rating. Null when there is nothing to measure yet.</summary>
     public decimal? Actual { get; set; }
     /// <summary>How much of the target was reached, 0–100.</summary>
     public decimal? Achievement { get; set; }

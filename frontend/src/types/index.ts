@@ -588,17 +588,21 @@ export type TeamNotice = {
   canRetry: boolean;
 };
 
-export type KpiMeasure = "PlanCompletion" | "OnTimeDelivery" | "HoursAttainment" | "Utilization" | "UpdateCompliance" | "Rating";
+export type KpiMeasure = "PlanCompletion" | "ScheduleAdherence" | "TaskCompletion" | "OnTimeDelivery" | "ClosureRatio" | "ClosureDays" | "HoursAttainment" | "Utilization" | "UpdateCompliance" | "Rating";
+export type KpiUnit = "Percent" | "Rating" | "Days";
 export type KpiAppliesTo = "Everyone" | "TeamMember" | "TeamLead";
 
 export type KpiDefinition = {
   id: string;
   departmentId: string | null;
   departmentName: string;
+  workCategoryId?: string | null;
+  workCategoryName?: string | null;
+  lowerIsBetter: boolean;
   name: string;
   description?: string | null;
   measure: KpiMeasure;
-  unit: "Percent" | "Rating";
+  unit: KpiUnit;
   appliesTo: KpiAppliesTo;
   target: number;
   weight: number;
@@ -608,7 +612,7 @@ export type KpiDefinition = {
 
 export type KpiSetup = {
   kpis: KpiDefinition[];
-  departments: { id: string; name: string }[];
+  departments: { id: string; name: string; categories: { id: string; name: string }[] }[];
   canManageOrganization: boolean;
 };
 
@@ -617,8 +621,10 @@ export type KpiScoreItem = {
   name: string;
   description?: string | null;
   measure: KpiMeasure;
-  unit: "Percent" | "Rating";
+  unit: KpiUnit;
   organizationWide: boolean;
+  lowerIsBetter: boolean;
+  workCategoryName?: string | null;
   target: number;
   weight: number;
   actual: number | null;

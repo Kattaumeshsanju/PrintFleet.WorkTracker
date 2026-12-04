@@ -37,6 +37,10 @@ public class KpiController : ControllerBase
     public async Task<IActionResult> StarterSet(CancellationToken ct)
         => Ok(new { added = await _kpis.AddStarterSetAsync(ct) });
 
+    [HttpPost("hmi-set")]
+    public async Task<IActionResult> HmiSet([FromBody] AddKpiSetRequest request, CancellationToken ct)
+        => Ok(new { added = await _kpis.AddHmiSetAsync(request, ct) });
+
     [HttpGet("scorecards/me")]
     public async Task<ActionResult<KpiScorecardDto>> Mine([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
         => Ok(await _kpis.ScorecardAsync(null, year, month, ct));
