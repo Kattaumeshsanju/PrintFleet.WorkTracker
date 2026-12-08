@@ -554,6 +554,11 @@ public class DepartmentPlanDto
     public string? Comments { get; set; }
 }
 
+public class ResetPasswordRequest
+{
+    public string NewPassword { get; set; } = "";
+}
+
 public class SetOrganizationRoleRequest
 {
     public string Role { get; set; } = Roles.Ceo;

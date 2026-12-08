@@ -30,7 +30,15 @@ public class ChangePasswordRequestValidator : AbstractValidator<ChangePasswordRe
     }
 }
 
-public class SaveDepartmentRequestValidator : AbstractValidator<SaveDepartmentRequest>
+public class ResetPasswordRequestValidator : AbstractValidator<ResetPasswordRequest>
+{
+    public ResetPasswordRequestValidator()
+    {
+        RuleFor(x => x.NewPassword).NotEmpty().MinimumLength(8).MaximumLength(200);
+    }
+}
+
+public class SaveDepartmentRequestValidator: AbstractValidator<SaveDepartmentRequest>
 {
     public SaveDepartmentRequestValidator()
     {

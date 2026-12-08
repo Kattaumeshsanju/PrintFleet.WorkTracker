@@ -83,6 +83,14 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<UserDto>> OrganizationRole(Guid id, SetOrganizationRoleRequest request, CancellationToken ct)
         => Ok(await _users.SetOrganizationRoleAsync(id, request.Role, request.DepartmentId, ct));
 
+    [Authorize(Roles = Roles.Admin)]
+    [HttpPost("{id:guid}/reset-password")]
+    public async Task<IActionResult> ResetPassword(Guid id, ResetPasswordRequest request, CancellationToken ct)
+    {
+        await _users.ResetPasswordAsync(id, request.NewPassword, ct);
+        return NoContent();
+    }
+
     [Authorize(Roles = Roles.Managers)]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Deactivate(Guid id, CancellationToken ct)

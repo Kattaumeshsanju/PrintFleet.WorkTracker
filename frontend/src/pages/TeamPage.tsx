@@ -46,6 +46,7 @@ export function TeamPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [homeDepartment, setHomeDepartment] = useState<Record<string, string>>({});
+  const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
 
   const dirty = snapshot(draft) !== saved;
   const department = departments.find((item) => item.id === departmentId);
@@ -223,6 +224,11 @@ export function TeamPage() {
     }
   }
 
+  function openReset(id: string | null, name: string) {
+    if (!id || id === user?.id) return;
+    setResetFor({ id, name });
+  }
+
   if (error) return <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div>;
   if (!people) return <Loading />;
 
@@ -263,7 +269,7 @@ export function TeamPage() {
       ) : (
         <>
           <div className="space-y-3 md:hidden">
-            {draft.map((row) => <MemberCard key={row.key} row={row} admin={admin} removable={row.userId !== user?.id} onRole={setRole} onRemove={removeRow} />)}
+            {draft.map((row) => <MemberCard key={row.key} row={row} admin={admin} removable={row.userId !== user?.id} onRole={setRole} onRemove={removeRow} onReset={admin && row.userId && row.userId !== user?.id ? () => openReset(row.userId, row.name) : undefined} />)}
           </div>
           <div className="hidden overflow-x-auto rounded-2xl border border-line bg-card md:block">
             <table className="w-full min-w-[720px] text-left text-sm">
@@ -289,7 +295,12 @@ export function TeamPage() {
                       ) : <span>{label(row.role)}</span>}
                     </td>
                     <td className="px-3 py-2"><Badge value={row.isActive ? "Active" : "Cancelled"} /></td>
-                    <td className="px-3 py-2">{row.userId !== user?.id ? <button className="font-semibold text-rose-700" onClick={() => removeRow(row)}>Remove</button> : null}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex justify-end gap-3 whitespace-nowrap">
+                        {admin && row.userId && row.userId !== user?.id ? <button className="font-semibold text-pine" onClick={() => openReset(row.userId, row.name)}>Reset password</button> : null}
+                        {row.userId !== user?.id ? <button className="font-semibold text-rose-700" onClick={() => removeRow(row)}>Remove</button> : null}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -323,12 +334,33 @@ export function TeamPage() {
                 {departments.filter((item) => item.isActive).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
               <Button type="button" variant="secondary" disabled={!homeDepartment[person.id]} onClick={() => returnToDepartment(person)}>Return as employee</Button>
+              <Button type="button" variant="ghost" onClick={() => openReset(person.id, person.name)}>Reset password</Button>
             </div>
           ))}
         </div>
       ) : null}
 
-      <Modal open={addOpen} title="Add member" onClose={() => setAddOpen(false)}>
+      {admin ? (
+        <div className="mt-4 rounded-2xl border border-line bg-card p-4">
+          <div className="font-display text-lg font-semibold">Reset a password</div>
+          <p className="mb-3 text-sm text-muted">For anyone who has forgotten their password, in any department or none. Choose a temporary password, tell the person in person, and ask them to change it under Settings after they sign in. Your own password is changed under Settings.</p>
+          <Field label="Account">
+            <select className={inputClass} value="" onChange={(event) => {
+              const person = (people ?? []).find((item) => item.id === event.target.value);
+              if (person) openReset(person.id, person.name);
+            }}>
+              <option value="">Choose a person</option>
+              {(people ?? []).filter((person) => person.id !== user?.id).map((person) => (
+                <option key={person.id} value={person.id}>{person.name} · {person.departmentName ?? label(person.role)} · {person.email}{person.isActive ? "" : " (inactive)"}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      ) : null}
+
+      <ResetPasswordModal target={resetFor} onClose={() => setResetFor(null)} onDone={(name) => { setResetFor(null); toast(`Password reset for ${name}.`); }} />
+
+      <Modal open={addOpen} title="Add member"onClose={() => setAddOpen(false)}>
         <div className="grid gap-4">
           {admin ? (
             <div className="grid gap-2">
@@ -380,7 +412,7 @@ function toDraft(person: User): DraftMember {
   };
 }
 
-function MemberCard({ row, admin, removable, onRole, onRemove }: { row: DraftMember; admin: boolean; removable: boolean; onRole: (key: string, role: "TeamLead" | "TeamMember") => void; onRemove: (row: DraftMember) => void }) {
+function MemberCard({ row, admin, removable, onRole, onRemove, onReset }: { row: DraftMember; admin: boolean; removable: boolean; onRole: (key: string, role: "TeamLead" | "TeamMember") => void; onRemove: (row: DraftMember) => void; onReset?: () => void }) {
   return (
     <section className={`rounded-2xl border border-line bg-card p-3 ${row.role === "TeamLead" ? "bg-indigo-50/60" : ""}`}>
       <div className="font-semibold">{row.name}</div>
@@ -395,7 +427,60 @@ function MemberCard({ row, admin, removable, onRole, onRemove }: { row: DraftMem
         ) : <Badge value={row.role} />}
         <Badge value={row.isActive ? "Active" : "Cancelled"} />
       </div>
-      {removable ? <button className="mt-2 font-semibold text-rose-700" onClick={() => onRemove(row)}>Remove</button> : null}
+      <div className="mt-2 flex gap-4">
+        {onReset ? <button className="font-semibold text-pine" onClick={onReset}>Reset password</button> : null}
+        {removable ? <button className="font-semibold text-rose-700" onClick={() => onRemove(row)}>Remove</button> : null}
+      </div>
     </section>
+  );
+}
+
+function ResetPasswordModal({ target, onClose, onDone }: { target: { id: string; name: string } | null; onClose: () => void; onDone: (name: string) => void }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    setPassword("");
+    setConfirm("");
+    setShow(false);
+    setProblem("");
+  }, [target?.id]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!target || busy) return;
+    if (password.length < 8) { setProblem("Use at least 8 characters."); return; }
+    if (password !== confirm) { setProblem("The two passwords do not match."); return; }
+    setBusy(true);
+    setProblem("");
+    try {
+      await api(`/api/users/${target.id}/reset-password`, { method: "POST", body: JSON.stringify({ newPassword: password }) });
+      setPassword("");
+      setConfirm("");
+      onDone(target.name);
+    } catch (err) {
+      setProblem(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open={target !== null} title={`Reset password for ${target?.name ?? ""}`} onClose={onClose}>
+      <form className="grid gap-3" onSubmit={submit} autoComplete="off">
+        <p className="text-sm text-muted">Their old password stops working straight away. Tell them the new one in person, not by email or chat, and ask them to change it under Settings.</p>
+        {problem ? <div className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{problem}</div> : null}
+        <Field label="New password"><input className={inputClass} type={show ? "text" : "password"} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} maxLength={200} /></Field>
+        <Field label="Type it again"><input className={inputClass} type={show ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} required minLength={8} maxLength={200} /></Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={show} onChange={(event) => setShow(event.target.checked)} /> Show password</label>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Reset password"}</Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

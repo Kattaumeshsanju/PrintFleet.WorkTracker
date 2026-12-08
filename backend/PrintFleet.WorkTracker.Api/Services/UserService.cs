@@ -13,6 +13,7 @@ public interface IUserService
     Task<UserDto> UpdateAsync(Guid id, SaveUserRequest request, CancellationToken ct);
     Task DeactivateAsync(Guid id, CancellationToken ct);
     Task<UserDto> SetOrganizationRoleAsync(Guid id, string role, Guid? departmentId, CancellationToken ct);
+    Task ResetPasswordAsync(Guid id, string newPassword, CancellationToken ct);
     Task<EmployeeOverviewDto> OverviewAsync(Guid id, int year, int month, CancellationToken ct);
 }
 
@@ -24,9 +25,11 @@ public class UserService : IUserService
     private readonly IMonthlyWorkService _monthly;
     private readonly IDailyWorkService _daily;
     private readonly IDepartmentAccess _access;
+    private readonly LoginThrottle _throttle;
 
-    public UserService(AppDbContext db, ICurrentUser current, IAuditService audit, IMonthlyWorkService monthly, IDailyWorkService daily, IDepartmentAccess access)
+    public UserService(AppDbContext db, ICurrentUser current, IAuditService audit, IMonthlyWorkService monthly, IDailyWorkService daily, IDepartmentAccess access, LoginThrottle throttle)
     {
+        _throttle = throttle;
         _db = db;
         _current = current;
         _audit = audit;
@@ -166,6 +169,21 @@ public class UserService : IUserService
         return UserMapper.ToDto(user);
     }
 
+    public async Task ResetPasswordAsync(Guid id, string newPassword, CancellationToken ct)
+    {
+        var refusal = PasswordResetRules.Check(await _access.IsAdminAsync(ct), _current.UserId, id, newPassword);
+        if (refusal is not null)
+            throw new AppException(refusal.Value.Message, refusal.Value.Status);
+
+        var user = await _db.Users.FirstOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new AppException("Employee was not found.", StatusCodes.Status404NotFound);
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+        _audit.Stage(AuditActions.Updated, "User", user.Id, $"Admin reset the password for {user.Name}");
+        await _db.SaveChangesAsync(ct);
+        _throttle.Succeeded(user.Email);
+    }
+
     public async Task<EmployeeOverviewDto> OverviewAsync(Guid id, int year, int month, CancellationToken ct)
     {
         if (id != _current.UserId && !await _access.IsOrganizationViewerAsync(ct))
@@ -243,6 +261,26 @@ public class UserService : IUserService
             counted.Count(x => x.Status == TaskStatuses.Planned),
             counted.Sum(x => x.EstimatedHours),
             WorkRecords.PlanCompletion(list.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours))) ?? 0);
+    }
+}
+
+public static class PasswordResetRules
+{
+    public const int MinLength = 8;
+    public const int MaxLength = 200;
+
+    /// <summary>Why the reset is refused, or null when the admin may set this password.</summary>
+    public static (string Message, int Status)? Check(bool actorIsAdmin, Guid actorId, Guid targetId, string? newPassword)
+    {
+        if (!actorIsAdmin)
+            return ("Only the admin can reset passwords.", StatusCodes.Status403Forbidden);
+        if (actorId == targetId)
+            return ("Use Settings to change your own password.", StatusCodes.Status400BadRequest);
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinLength)
+            return ($"The new password needs at least {MinLength} characters.", StatusCodes.Status400BadRequest);
+        if (newPassword.Length > MaxLength)
+            return ($"The new password can be at most {MaxLength} characters.", StatusCodes.Status400BadRequest);
+        return null;
     }
 }
 
