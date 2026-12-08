@@ -26,9 +26,11 @@ public class MonthlyWorkService : IMonthlyWorkService
     private readonly IAuditService _audit;
     private readonly IDepartmentAccess _access;
     private readonly IInitiativeService _initiatives;
+    private readonly IChangeNoteMailer _mailer;
 
-    public MonthlyWorkService(AppDbContext db, ICurrentUser current, IAuditService audit, IDepartmentAccess access, IInitiativeService initiatives)
+    public MonthlyWorkService(AppDbContext db, ICurrentUser current, IAuditService audit, IDepartmentAccess access, IInitiativeService initiatives, IChangeNoteMailer mailer)
     {
+        _mailer = mailer;
         _db = db;
         _current = current;
         _audit = audit;
@@ -330,6 +332,7 @@ public class MonthlyWorkService : IMonthlyWorkService
             EstimatedHours = estimatedHours,
             ProgressPercent = 0,
             Status = TaskStatuses.Planned,
+            IsChangeNote = true,
             CreatedBy = _current.UserId,
             CreatedAt = now,
             UpdatedAt = now
@@ -338,6 +341,7 @@ public class MonthlyWorkService : IMonthlyWorkService
         _db.MonthlyTasks.Add(task);
         _audit.Stage(AuditActions.Created, "MonthlyTask", task.Id, $"Raised change note '{task.Title}' in a monthly plan");
         await _db.SaveChangesAsync(ct);
+        await _mailer.RaisedAsync(task.Id, ct);
         return task.Id;
     }
 
@@ -351,6 +355,10 @@ public class MonthlyWorkService : IMonthlyWorkService
         await EnsureProjectAsync(linked.ProjectId, task.Sheet, ct, task.ProjectId);
         await EnsureUniqueGoalAsync(task.Sheet.Id, request.Title, linked.ProjectId, task.Id, ct);
         EnsureDatesInMonth(task.Sheet, request);
+        if (ChangeNoteRules.IsProtectedFromOwner(task.IsChangeNote, task.Sheet.UserId, task.CreatedBy, _current.UserId)
+            && ChangeNoteRules.CheckOwnerUpdate(task.Title, request.Title, task.WorkCategoryId, linked.CategoryId, task.PlannedStartDate, request.PlannedStartDate,
+                task.PlannedEndDate, request.PlannedEndDate, task.Status, request.Status) is string protectedProblem)
+            throw new AppException(protectedProblem, StatusCodes.Status403Forbidden);
         var previousStatus = task.Status;
         var previousProgress = task.ProgressPercent;
         var applied = WorkRecords.ApplyGoalProgress(previousStatus, request.Status, request.ProgressPercent, task.ActualStartDate, task.ActualEndDate, DateOnly.FromDateTime(DateTime.Today));
@@ -372,8 +380,17 @@ public class MonthlyWorkService : IMonthlyWorkService
         task.UpdatedBy = _current.UserId;
         task.UpdatedAt = DateTime.UtcNow;
         task.Sheet.UpdatedAt = task.UpdatedAt;
+        if (task.Status != TaskStatuses.Completed)
+        {
+            // A verified change note that is no longer completed has to be verified again.
+            task.VerifiedById = null;
+            task.VerifiedAt = null;
+        }
+        var readyToVerify = task.IsChangeNote && task.CreatedBy != task.Sheet.UserId
+            && previousStatus != TaskStatuses.Completed && task.Status == TaskStatuses.Completed;
         _audit.Stage(AuditActions.Updated, "MonthlyTask", task.Id, $"Updated '{task.Title}' from {previousStatus} to {task.Status}, progress {previousProgress} to {task.ProgressPercent}");
         await _db.SaveChangesAsync(ct);
+        if (readyToVerify) await _mailer.ReadyToVerifyAsync(task.Id, ct);
         return await MapSingleTaskAsync(task.Id, ct);
     }
 
@@ -382,6 +399,8 @@ public class MonthlyWorkService : IMonthlyWorkService
         var task = await _db.MonthlyTasks.Include(x => x.Sheet).FirstOrDefaultAsync(x => x.Id == taskId, ct)
             ?? throw new AppException("Monthly task was not found.", StatusCodes.Status404NotFound);
         await _access.EnsureCanEditPlanAsync(task.Sheet.UserId, ct);
+        if (ChangeNoteRules.IsProtectedFromOwner(task.IsChangeNote, task.Sheet.UserId, task.CreatedBy, _current.UserId))
+            throw new AppException("This change note was raised for you, so only the tester or your team lead can remove it. Close it when it is done.", StatusCodes.Status403Forbidden);
         EnsureUnlocked(task.Sheet);
         if (await _db.DailyWorkEntries.AnyAsync(x => x.MonthlyTaskId == taskId, ct))
             throw new AppException("This task has daily work entries. Cancel it instead of deleting it.");
@@ -541,6 +560,11 @@ public class MonthlyWorkService : IMonthlyWorkService
         Status = task.Status,
         Remarks = task.Remarks,
         Overdue = task.PlannedEndDate < today && TaskStatuses.Open.Contains(task.Status),
+        IsChangeNote = task.IsChangeNote,
+        CreatedBy = task.CreatedBy,
+        Verified = task.VerifiedAt is not null,
+        ReopenCount = task.ReopenCount,
+        ReopenReason = task.ReopenReason,
         CreatedAt = task.CreatedAt,
         UpdatedAt = task.UpdatedAt
     };

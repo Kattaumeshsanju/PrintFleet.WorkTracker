@@ -95,6 +95,11 @@ export type MonthlyTask = {
   status: string;
   remarks: string | null;
   overdue: boolean;
+  isChangeNote: boolean;
+  createdBy: string;
+  verified: boolean;
+  reopenCount: number;
+  reopenReason?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -737,6 +742,15 @@ export type ChangeNote = {
   overdue: boolean;
   raisedByName?: string | null;
   raisedAt: string;
+  verification: "Open" | "AwaitingVerification" | "Verified" | "Cancelled";
+  verifiedByName?: string | null;
+  verifiedAt?: string | null;
+  reopenCount: number;
+  reopenReason?: string | null;
+  reopenedAt?: string | null;
+  canVerify: boolean;
+  canReopen: boolean;
+  canDelete: boolean;
 };
 
 export type ChangeNotes = {
@@ -749,4 +763,9 @@ export type ChangeNotes = {
   categories: { id: string; name: string }[];
   members: { id: string; name: string; role: Role; jobTitle?: string | null; isTester: boolean; canSetTester: boolean }[];
   notes: ChangeNote[];
+  firstTimeRightPercent: number | null;
+  verifiedCount: number;
+  firstTimeRightCount: number;
+  awaitingVerificationCount: number;
+  emailOn: boolean;
 };

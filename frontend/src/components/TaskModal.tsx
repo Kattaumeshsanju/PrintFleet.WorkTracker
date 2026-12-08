@@ -13,11 +13,13 @@ type Props = {
   categories?: { id: string; name: string; isActive: boolean }[];
   initiatives?: { id: string; number: string; title: string }[];
   editing: MonthlyTask | null;
+  /** A change note raised for this person: its title, category and dates stay as raised, and it cannot be cancelled. */
+  raisedForMe?: boolean;
   onClose: () => void;
   onSaved: () => void;
 };
 
-export function TaskModal({ open, sheetId, month, projects, categories = [], initiatives = [], editing, onClose, onSaved }: Props) {
+export function TaskModal({ open, sheetId, month, projects, categories = [], initiatives = [], editing, raisedForMe = false, onClose, onSaved }: Props) {
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -87,7 +89,8 @@ export function TaskModal({ open, sheetId, month, projects, categories = [], ini
   return (
     <Modal open={open} title={editing ? "Edit planned task" : "Add planned task"} onClose={onClose}>
       <form className="grid gap-3" onSubmit={submit}>
-        <Field label="Planned task"><input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
+        {raisedForMe ? <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">This change note was raised for you{editing?.reopenCount ? ` and reopened ${editing.reopenCount}× (${editing.reopenReason ?? "see the tester"})` : ""}. Its title, category and dates stay as raised. Mark it Completed when it is done, and the tester will retest it.</div> : null}
+        <Field label="Planned task"><input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} required disabled={raisedForMe} /></Field>
         <Field label="Description"><textarea className={`${inputClass} min-h-20`} value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
         <Field label="Project">
           <select className={inputClass} value={projectId} onChange={(event) => setProjectId(event.target.value)}>
@@ -96,7 +99,7 @@ export function TaskModal({ open, sheetId, month, projects, categories = [], ini
           </select>
         </Field>
         <Field label="Work category">
-          <select className={inputClass} value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+          <select className={inputClass} value={categoryId} onChange={(event) => setCategoryId(event.target.value)} disabled={raisedForMe}>
             <option value="">No category</option>
             {categories.filter((category) => category.isActive || category.id === categoryId).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
@@ -115,13 +118,13 @@ export function TaskModal({ open, sheetId, month, projects, categories = [], ini
           </Field>
           <Field label="Status">
             <select className={inputClass} value={status} onChange={(event) => { const next = event.target.value; setStatus(next); if (next === "Completed") setProgress("100"); }}>
-              {TASK_STATUSES.map((item) => <option key={item} value={item}>{label(item)}</option>)}
+              {TASK_STATUSES.filter((item) => !raisedForMe || item !== "Cancelled" || status === "Cancelled").map((item) => <option key={item} value={item}>{label(item)}</option>)}
             </select>
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Planned start"><input className={inputClass} type="date" min={`${month}-01`} max={`${month}-31`} value={start} onChange={(event) => setStart(event.target.value)} required /></Field>
-          <Field label="Planned end"><input className={inputClass} type="date" min={`${month}-01`} max={`${month}-31`} value={end} onChange={(event) => setEnd(event.target.value)} required /></Field>
+          <Field label={raisedForMe ? "Received" : "Planned start"}><input className={inputClass} type="date" min={`${month}-01`} max={`${month}-31`} value={start} onChange={(event) => setStart(event.target.value)} required disabled={raisedForMe} /></Field>
+          <Field label={raisedForMe ? "Due" : "Planned end"}><input className={inputClass} type="date" min={`${month}-01`} max={`${month}-31`} value={end} onChange={(event) => setEnd(event.target.value)} required disabled={raisedForMe} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Estimated hours"><input className={inputClass} type="number" min="0" step="0.5" value={hours} onChange={(event) => setHours(event.target.value)} required /></Field>

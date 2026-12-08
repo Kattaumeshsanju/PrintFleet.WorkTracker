@@ -25,6 +25,21 @@ public class ChangeNoteController : ControllerBase
     public async Task<ActionResult<ChangeNoteDto>> Add(AddChangeNoteRequest request, CancellationToken ct)
         => Ok(await _notes.AddAsync(request, ct));
 
+    [HttpPost("{taskId:guid}/verify")]
+    public async Task<ActionResult<ChangeNoteDto>> Verify(Guid taskId, CancellationToken ct)
+        => Ok(await _notes.VerifyAsync(taskId, ct));
+
+    [HttpPost("{taskId:guid}/reopen")]
+    public async Task<ActionResult<ChangeNoteDto>> Reopen(Guid taskId, ReopenChangeNoteRequest request, CancellationToken ct)
+        => Ok(await _notes.ReopenAsync(taskId, request, ct));
+
+    [HttpDelete("{taskId:guid}")]
+    public async Task<IActionResult> Delete(Guid taskId, CancellationToken ct)
+    {
+        await _notes.DeleteAsync(taskId, ct);
+        return NoContent();
+    }
+
     [HttpPut("testers/{userId:guid}")]
     public async Task<IActionResult> SetTester(Guid userId, SetTesterRequest request, CancellationToken ct)
     {

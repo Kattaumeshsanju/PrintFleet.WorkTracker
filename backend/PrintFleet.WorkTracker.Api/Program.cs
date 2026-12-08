@@ -130,6 +130,7 @@ builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IKpiService, KpiService>();
 builder.Services.AddScoped<IChangeNoteService, ChangeNoteService>();
+builder.Services.AddScoped<IChangeNoteMailer, ChangeNoteMailer>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));

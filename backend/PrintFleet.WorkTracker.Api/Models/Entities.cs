@@ -127,6 +127,17 @@ public class MonthlyTask
     public Guid? UpdatedBy { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    /// <summary>Raised as a change note (HMICN/HMICR) by a tester, team lead or the Admin. The person it was raised for
+    /// cannot delete it or change its title, category, received or due date.</summary>
+    public bool IsChangeNote { get; set; }
+    /// <summary>Set when a tester verifies the closed change note; cleared when it is reopened or no longer completed.</summary>
+    public Guid? VerifiedById { get; set; }
+    public DateTime? VerifiedAt { get; set; }
+    /// <summary>How many times the tester reopened it after it was closed.</summary>
+    public int ReopenCount { get; set; }
+    public string? ReopenReason { get; set; }
+    public DateTime? ReopenedAt { get; set; }
+
     public ICollection<DailyWorkEntry> DailyEntries { get; set; } = new List<DailyWorkEntry>();
 }
 

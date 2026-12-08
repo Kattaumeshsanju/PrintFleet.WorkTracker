@@ -13,6 +13,13 @@ public class ChangeNotesDto
     public List<CategoryOptionDto> Categories { get; set; } = [];
     public List<ChangeNoteMemberDto> Members { get; set; } = [];
     public List<ChangeNoteDto> Notes { get; set; } = [];
+    /// <summary>Verified change notes that were never reopened, of all verified ones this month.</summary>
+    public decimal? FirstTimeRightPercent { get; set; }
+    public int VerifiedCount { get; set; }
+    public int FirstTimeRightCount { get; set; }
+    public int AwaitingVerificationCount { get; set; }
+    /// <summary>Whether email is on, so the page can say who gets told.</summary>
+    public bool EmailOn { get; set; }
 }
 
 public class ChangeNoteMemberDto
@@ -44,6 +51,21 @@ public class ChangeNoteDto
     public bool Overdue { get; set; }
     public string? RaisedByName { get; set; }
     public DateTime RaisedAt { get; set; }
+    /// <summary>Open, AwaitingVerification, Verified or Cancelled.</summary>
+    public string Verification { get; set; } = "";
+    public string? VerifiedByName { get; set; }
+    public DateTime? VerifiedAt { get; set; }
+    public int ReopenCount { get; set; }
+    public string? ReopenReason { get; set; }
+    public DateTime? ReopenedAt { get; set; }
+    public bool CanVerify { get; set; }
+    public bool CanReopen { get; set; }
+    public bool CanDelete { get; set; }
+}
+
+public class ReopenChangeNoteRequest
+{
+    public string Reason { get; set; } = "";
 }
 
 public class AddChangeNoteRequest

@@ -171,6 +171,9 @@ public class AppDbContext : DbContext
         task.Property(x => x.Remarks).HasMaxLength(2000);
         task.Property(x => x.EstimatedHours).HasPrecision(8, 2);
         task.Property(x => x.ProgressPercent).HasDefaultValue(0);
+        task.Property(x => x.IsChangeNote).HasDefaultValue(false);
+        task.Property(x => x.ReopenCount).HasDefaultValue(0);
+        task.Property(x => x.ReopenReason).HasMaxLength(1000);
         task.HasOne(x => x.Sheet).WithMany(x => x.Tasks).HasForeignKey(x => x.MonthlyWorkSheetId).OnDelete(DeleteBehavior.Cascade);
         task.HasOne(x => x.Project).WithMany(x => x.Tasks).HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
         task.HasOne(x => x.WorkCategory).WithMany().HasForeignKey(x => x.WorkCategoryId).OnDelete(DeleteBehavior.Restrict);
