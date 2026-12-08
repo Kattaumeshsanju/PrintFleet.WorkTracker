@@ -174,6 +174,12 @@ public class MonthlyTaskDto
     public string Status { get; set; } = "";
     public string? Remarks { get; set; }
     public bool Overdue { get; set; }
+    /// <summary>Raised as a change note. When someone else raised it, its owner cannot delete it or change its title, category or dates.</summary>
+    public bool IsChangeNote { get; set; }
+    public Guid CreatedBy { get; set; }
+    public bool Verified { get; set; }
+    public int ReopenCount { get; set; }
+    public string? ReopenReason { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

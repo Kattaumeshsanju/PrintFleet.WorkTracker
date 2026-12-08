@@ -949,6 +949,11 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                     b.Property<Guid?>("InitiativeId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsChangeNote")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("MonthlyWorkSheetId")
                         .HasColumnType("uuid");
 
@@ -975,6 +980,18 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<int>("ReopenCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ReopenedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -989,6 +1006,12 @@ namespace PrintFleet.WorkTracker.Api.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("VerifiedById")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("WorkCategoryId")

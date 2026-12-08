@@ -108,6 +108,8 @@ export function MonthlyPlanPage() {
 
   if (error) return <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div>;
   if (!sheet) return <Loading />;
+  // A change note someone else raised in my own plan: I work on it and close it, but cannot remove or cancel it.
+  const raisedForMe = (task: MonthlyTask) => task.isChangeNote && task.createdBy !== sheet.userId && sheet.userId === user?.id;
   const viewing = people.find((person) => person.id === requestedUser);
 
   return (
@@ -135,7 +137,15 @@ export function MonthlyPlanPage() {
             {sheet.tasks.length === 0 ? <tr><td className="px-3 py-8 text-muted" colSpan={11}>No planned tasks for this month.</td></tr> : null}
             {sheet.tasks.map((task) => (
               <tr key={task.id} className="border-t border-line align-top">
-                <td className="px-3 py-2 font-semibold">{task.title}{task.overdue ? <div className="text-xs text-rose-700">Overdue</div> : null}<div className="font-normal text-muted">{task.description}</div></td>
+                <td className="px-3 py-2 font-semibold">
+                  {task.title}
+                  {task.isChangeNote ? <span className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700 ring-1 ring-sky-200 ring-inset">Change note</span> : null}
+                  {task.isChangeNote && task.verified ? <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 ring-inset">Verified</span> : null}
+                  {task.isChangeNote && task.status === "Completed" && !task.verified ? <span className="ml-1 text-xs font-normal text-muted">waiting for the retest</span> : null}
+                  {task.overdue ? <div className="text-xs text-rose-700">Overdue</div> : null}
+                  {task.isChangeNote && task.reopenCount > 0 && task.status !== "Completed" ? <div className="text-xs font-normal text-amber-800">Reopened: {task.reopenReason}</div> : null}
+                  <div className="font-normal text-muted">{task.description}</div>
+                </td>
                 <td>{task.projectName ?? "—"}</td>
                 <td><Badge value={task.priority} /></td>
                 <td>{shortDate(task.plannedStartDate)}</td>
@@ -159,7 +169,7 @@ export function MonthlyPlanPage() {
                 <td>
                   {canEdit ? (
                     <select className="rounded-lg border border-line bg-white px-2 py-1" value={task.status} onChange={(event) => changeStatus(task, event.target.value)}>
-                      {["Planned", "InProgress", "Completed", "Blocked", "Cancelled"].map((status) => <option key={status} value={status}>{label(status)}</option>)}
+                      {["Planned", "InProgress", "Completed", "Blocked", "Cancelled"].filter((status) => !raisedForMe(task) || status !== "Cancelled" || task.status === "Cancelled").map((status) => <option key={status} value={status}>{label(status)}</option>)}
                     </select>
                   ) : <Badge value={task.status} />}
                   {task.actualEndDate ? <div className="mt-1 text-xs text-muted">Finished {shortDate(task.actualEndDate)}</div> : null}
@@ -168,7 +178,7 @@ export function MonthlyPlanPage() {
                 <td className="px-3 whitespace-nowrap">
                   {canEdit ? <>
                     <button className="mr-3 font-semibold text-pine" onClick={() => { setEditing(task); setOpen(true); }}>Edit</button>
-                    <button className="font-semibold text-rose-700" onClick={() => remove(task)}>Delete</button>
+                    {raisedForMe(task) ? null : <button className="font-semibold text-rose-700" onClick={() => remove(task)}>Delete</button>}
                   </> : null}
                 </td>
               </tr>
@@ -176,7 +186,7 @@ export function MonthlyPlanPage() {
           </tbody>
         </table>
       </div>
-      <TaskModal open={open} sheetId={sheet.id} month={month} projects={projects} categories={categories} initiatives={initiatives} editing={editing} onClose={() => setOpen(false)} onSaved={() => { load().catch((err) => toast(errorText(err), "error")); }} />
+      <TaskModal open={open} sheetId={sheet.id} month={month} projects={projects} categories={categories} initiatives={initiatives} editing={editing} raisedForMe={editing ? raisedForMe(editing) : false} onClose={() => setOpen(false)} onSaved={() => { load().catch((err) => toast(errorText(err), "error")); }} />
     </div>
   );
 }

@@ -45,6 +45,55 @@ public static class ChangeNoteRules
         return null;
     }
 
+    public const int MaxReopenReason = 1000;
+    /// <summary>A reopened change note goes back in progress, at most this far along.</summary>
+    public const int ReopenProgressCap = 90;
+
+    /// <summary>The person a change note was raised for cannot delete it or change what the KPIs count.</summary>
+    public static bool IsProtectedFromOwner(bool isChangeNote, Guid ownerId, Guid createdBy, Guid actorId)
+        => isChangeNote && actorId == ownerId && createdBy != ownerId;
+
+    /// <summary>
+    /// What the owner of a raised change note may not change: title, category, received and due dates, or cancel it
+    /// (a cancelled note drops out of the closure KPIs). Returns the problem, or null when the change is fine.
+    /// </summary>
+    public static string? CheckOwnerUpdate(string oldTitle, string newTitle, Guid? oldCategory, Guid? newCategory,
+        DateOnly oldStart, DateOnly newStart, DateOnly oldEnd, DateOnly newEnd, string oldStatus, string newStatus)
+    {
+        if (!string.Equals(oldTitle.Trim(), newTitle.Trim(), StringComparison.Ordinal) || oldCategory != newCategory)
+            return "This change note was raised for you, so its title and category stay as raised. Ask the tester or your team lead to change them.";
+        if (oldStart != newStart || oldEnd != newEnd)
+            return "This change note was raised for you, so its received and due dates stay as raised. Ask the tester or your team lead to change them.";
+        if (newStatus == TaskStatuses.Cancelled && oldStatus != TaskStatuses.Cancelled)
+            return "This change note was raised for you, so only the tester or your team lead can cancel it.";
+        return null;
+    }
+
+    /// <summary>A closed change note that is not verified yet can be verified.</summary>
+    public static bool CanVerify(string status, DateTime? verifiedAt) => status == TaskStatuses.Completed && verifiedAt is null;
+
+    /// <summary>A closed change note (verified or not) can be reopened when the retest fails.</summary>
+    public static bool CanReopen(string status) => status == TaskStatuses.Completed;
+
+    /// <summary>
+    /// "Awaiting verification" once closed, "Verified" once verified, otherwise "Open" (or "Cancelled").
+    /// </summary>
+    public static string Verification(string status, DateTime? verifiedAt) => status switch
+    {
+        TaskStatuses.Completed => verifiedAt is null ? "AwaitingVerification" : "Verified",
+        TaskStatuses.Cancelled => "Cancelled",
+        _ => "Open"
+    };
+
+    /// <summary>First-time right: verified change notes that were never reopened, of all verified ones.</summary>
+    public static (decimal? Percent, int Verified, int FirstTime) FirstTimeRight(IEnumerable<(DateTime? VerifiedAt, int ReopenCount)> notes)
+    {
+        var verified = notes.Where(x => x.VerifiedAt is not null).ToList();
+        if (verified.Count == 0) return (null, 0, 0);
+        var firstTime = verified.Count(x => x.ReopenCount == 0);
+        return (Math.Round(firstTime * 100m / verified.Count, 1, MidpointRounding.AwayFromZero), verified.Count, firstTime);
+    }
+
     /// <summary>The default due date: 2 days after it was received, kept within the month.</summary>
     public static DateOnly DefaultDue(DateOnly received)
     {

@@ -11,6 +11,9 @@ public interface IChangeNoteService
     Task<ChangeNotesDto> ListAsync(int year, int month, Guid? departmentId, CancellationToken ct);
     Task<ChangeNoteDto> AddAsync(AddChangeNoteRequest request, CancellationToken ct);
     Task SetTesterAsync(Guid userId, bool granted, CancellationToken ct);
+    Task<ChangeNoteDto> VerifyAsync(Guid taskId, CancellationToken ct);
+    Task<ChangeNoteDto> ReopenAsync(Guid taskId, ReopenChangeNoteRequest request, CancellationToken ct);
+    Task DeleteAsync(Guid taskId, CancellationToken ct);
 }
 
 /// <summary>
@@ -23,9 +26,13 @@ public class ChangeNoteService : IChangeNoteService
     private readonly ICurrentUser _current;
     private readonly IMonthlyWorkService _monthly;
     private readonly IAuditService _audit;
+    private readonly IChangeNoteMailer _mailer;
+    private readonly IEmailSender _email;
 
-    public ChangeNoteService(AppDbContext db, ICurrentUser current, IMonthlyWorkService monthly, IAuditService audit)
+    public ChangeNoteService(AppDbContext db, ICurrentUser current, IMonthlyWorkService monthly, IAuditService audit, IChangeNoteMailer mailer, IEmailSender email)
     {
+        _mailer = mailer;
+        _email = email;
         _db = db;
         _current = current;
         _monthly = monthly;
@@ -84,10 +91,13 @@ public class ChangeNoteService : IChangeNoteService
             .Select(x => new
             {
                 x.Id, x.Sheet.UserId, UserName = x.Sheet.User.Name, CategoryName = x.WorkCategory!.Name, x.Title, x.Description,
-                x.Priority, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate, x.Status, x.ProgressPercent, x.CreatedBy, x.CreatedAt
+                x.Priority, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate, x.Status, x.ProgressPercent, x.CreatedBy, x.CreatedAt,
+                x.VerifiedById, x.VerifiedAt, x.ReopenCount, x.ReopenReason, x.ReopenedAt, OwnerRole = x.Sheet.User.Role,
+                HasEntries = x.DailyEntries.Any()
             })
             .ToListAsync(ct);
-        var raiserIds = rows.Select(x => x.CreatedBy).Distinct().ToList();
+        var raiserIds = rows.Select(x => x.CreatedBy).Concat(rows.Where(x => x.VerifiedById != null).Select(x => x.VerifiedById!.Value)).Distinct().ToList();
+        var firstTimeRight = ChangeNoteRules.FirstTimeRight(rows.Where(x => x.Status == TaskStatuses.Completed).Select(x => (x.VerifiedAt, x.ReopenCount)));
         var raisers = await _db.Users.AsNoTracking().Where(x => raiserIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 
         return new ChangeNotesDto
@@ -98,6 +108,11 @@ public class ChangeNoteService : IChangeNoteService
             DepartmentName = departmentName,
             Departments = departments,
             CanManageTesters = me.Role is Roles.Admin or Roles.TeamLead,
+            FirstTimeRightPercent = firstTimeRight.Percent,
+            VerifiedCount = firstTimeRight.Verified,
+            FirstTimeRightCount = firstTimeRight.FirstTime,
+            AwaitingVerificationCount = rows.Count(x => ChangeNoteRules.CanVerify(x.Status, x.VerifiedAt)),
+            EmailOn = _email.CanSend,
             Categories = categories,
             Members = people.Select(x => new ChangeNoteMemberDto
             {
@@ -112,6 +127,7 @@ public class ChangeNoteService : IChangeNoteService
             {
                 var closed = x.Status == TaskStatuses.Completed ? x.ActualEndDate : null;
                 var open = x.Status is not (TaskStatuses.Completed or TaskStatuses.Cancelled);
+                var mayAct = x.UserId != _current.UserId && ChangeNoteRules.CanRaise(me.Role, me.DepartmentId, me.IsTester, x.OwnerRole, department);
                 return new ChangeNoteDto
                 {
                     TaskId = x.Id,
@@ -129,7 +145,16 @@ public class ChangeNoteService : IChangeNoteService
                     DaysToClose = closed is null ? null : Math.Max(0, closed.Value.DayNumber - x.PlannedStartDate.DayNumber),
                     Overdue = open && x.PlannedEndDate < today,
                     RaisedByName = raisers.GetValueOrDefault(x.CreatedBy),
-                    RaisedAt = x.CreatedAt
+                    RaisedAt = x.CreatedAt,
+                    Verification = ChangeNoteRules.Verification(x.Status, x.VerifiedAt),
+                    VerifiedByName = x.VerifiedById is Guid verifier ? raisers.GetValueOrDefault(verifier) : null,
+                    VerifiedAt = x.VerifiedAt,
+                    ReopenCount = x.ReopenCount,
+                    ReopenReason = x.ReopenReason,
+                    ReopenedAt = x.ReopenedAt,
+                    CanVerify = mayAct && ChangeNoteRules.CanVerify(x.Status, x.VerifiedAt),
+                    CanReopen = mayAct && ChangeNoteRules.CanReopen(x.Status),
+                    CanDelete = mayAct && !x.HasEntries
                 };
             }).ToList()
         };
@@ -185,6 +210,78 @@ public class ChangeNoteService : IChangeNoteService
             _audit.Stage(AuditActions.Updated, "User", person.Id, $"{person.Name} is no longer a tester");
         }
         await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<ChangeNoteDto> VerifyAsync(Guid taskId, CancellationToken ct)
+    {
+        var (task, me) = await LoadForActionAsync(taskId, ct);
+        if (!ChangeNoteRules.CanVerify(task.Status, task.VerifiedAt))
+            throw new AppException(task.VerifiedAt is not null ? "This change note is already verified." : "Only a closed change note can be verified. It is still open.");
+        var now = DateTime.UtcNow;
+        task.VerifiedById = _current.UserId;
+        task.VerifiedAt = now;
+        task.UpdatedBy = _current.UserId;
+        task.UpdatedAt = now;
+        _audit.Stage(AuditActions.Updated, "MonthlyTask", task.Id, $"Verified change note '{task.Title}'");
+        await _db.SaveChangesAsync(ct);
+        await _mailer.VerifiedAsync(task.Id, ct);
+        return await OneAsync(task, me, ct);
+    }
+
+    public async Task<ChangeNoteDto> ReopenAsync(Guid taskId, ReopenChangeNoteRequest request, CancellationToken ct)
+    {
+        var (task, me) = await LoadForActionAsync(taskId, ct);
+        if (!ChangeNoteRules.CanReopen(task.Status)) throw new AppException("Only a closed change note can be reopened. It is still open.");
+        var reason = WorkMetrics.Clean(request.Reason);
+        if (reason is null) throw new AppException("Say why it is reopened, e.g. what failed in the retest.");
+        if (reason.Length > ChangeNoteRules.MaxReopenReason) throw new AppException($"Keep the reason under {ChangeNoteRules.MaxReopenReason} characters.");
+
+        var now = DateTime.UtcNow;
+        task.Status = TaskStatuses.InProgress;
+        task.ProgressPercent = Math.Min(task.ProgressPercent, ChangeNoteRules.ReopenProgressCap);
+        task.ActualEndDate = null;
+        task.VerifiedById = null;
+        task.VerifiedAt = null;
+        task.ReopenCount++;
+        task.ReopenReason = reason;
+        task.ReopenedAt = now;
+        task.UpdatedBy = _current.UserId;
+        task.UpdatedAt = now;
+        _audit.Stage(AuditActions.Updated, "MonthlyTask", task.Id, $"Reopened change note '{task.Title}' (reopen {task.ReopenCount}): {reason}");
+        await _db.SaveChangesAsync(ct);
+        await _mailer.ReopenedAsync(task.Id, ct);
+        return await OneAsync(task, me, ct);
+    }
+
+    public async Task DeleteAsync(Guid taskId, CancellationToken ct)
+    {
+        var (task, _) = await LoadForActionAsync(taskId, ct);
+        if (await _db.DailyWorkEntries.AnyAsync(x => x.MonthlyTaskId == taskId, ct))
+            throw new AppException("Work has been logged against this change note, so it cannot be removed. Ask the person or the team lead to cancel it instead.");
+        _db.MonthlyTasks.Remove(task);
+        _audit.Stage(AuditActions.Deleted, "MonthlyTask", task.Id, $"Removed change note '{task.Title}'");
+        await _db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Loads a change note the current user may verify, reopen or remove: a tester, team lead or the Admin, never its owner.</summary>
+    private async Task<(MonthlyTask Task, Viewer Me)> LoadForActionAsync(Guid taskId, CancellationToken ct)
+    {
+        var me = await MeAsync(ct);
+        var task = await _db.MonthlyTasks.Include(x => x.Sheet).ThenInclude(x => x.User).FirstOrDefaultAsync(x => x.Id == taskId, ct)
+            ?? throw new AppException("Change note was not found.", StatusCodes.Status404NotFound);
+        var owner = task.Sheet.User;
+        var isChangeCategory = task.WorkCategoryId is Guid category && await ChangeCategoryQuery(owner.DepartmentId).AnyAsync(x => x.Id == category, ct);
+        if (!task.IsChangeNote && !isChangeCategory) throw new AppException("That goal is not a change note.", StatusCodes.Status404NotFound);
+        if (owner.Id == _current.UserId) throw new AppException("A change note in your own plan is verified by the tester or your team lead.", StatusCodes.Status403Forbidden);
+        if (!ChangeNoteRules.CanRaise(me.Role, me.DepartmentId, me.IsTester, owner.Role, owner.DepartmentId))
+            throw new AppException("Only the department's testers, its team lead and the Admin can verify, reopen or remove change notes.", StatusCodes.Status403Forbidden);
+        return (task, me);
+    }
+
+    private async Task<ChangeNoteDto> OneAsync(MonthlyTask task, Viewer me, CancellationToken ct)
+    {
+        var list = await ListAsync(task.Sheet.Year, task.Sheet.Month, me.Role == Roles.Admin ? task.Sheet.User.DepartmentId : null, ct);
+        return list.Notes.First(x => x.TaskId == task.Id);
     }
 
     /// <summary>Active work categories that an active closure KPI counts: these are the change note categories.</summary>
