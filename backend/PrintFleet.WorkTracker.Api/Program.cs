@@ -86,6 +86,7 @@ builder.Services.AddScoped<IValidator<SaveDepartmentTeamRequest>, SaveDepartment
 builder.Services.AddScoped<IValidator<LoginRequest>, LoginRequestValidator>();
 builder.Services.AddScoped<IValidator<MicrosoftLoginRequest>, MicrosoftLoginRequestValidator>();
 builder.Services.AddScoped<IValidator<ChangePasswordRequest>, ChangePasswordRequestValidator>();
+builder.Services.AddScoped<IValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveUserRequest>, SaveUserRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveProjectRequest>, SaveProjectRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveDepartmentPlanRequest>, SaveDepartmentPlanRequestValidator>();
