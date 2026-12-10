@@ -669,6 +669,8 @@ export type KpiTeam = {
   rows: KpiScorecard[];
   /** The whole team's KPIs from everyone's data added together; only when one department is shown. */
   combined: KpiScorecard | null;
+  /** Everyone counted in the combined view, the person looking included. */
+  combinedMembers: KpiPersonScore[];
 };
 
 export type KpiDepartmentItem = {

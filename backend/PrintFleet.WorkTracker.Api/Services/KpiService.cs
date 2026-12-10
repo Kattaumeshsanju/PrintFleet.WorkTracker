@@ -306,6 +306,9 @@ public class KpiService : IKpiService
                 ?? "Team";
             combined = Combined(batch, everyone.Select(x => x.Id), $"{name} team", name);
         }
+        var combinedMembers = combined is null ? [] : batch.Cards
+            .OrderByDescending(x => x.Score ?? -1).ThenBy(x => x.Name)
+            .Select(PersonScore).ToList();
         return new KpiTeamDto
         {
             Year = year,
@@ -313,7 +316,8 @@ public class KpiService : IKpiService
             AverageScore = average,
             AverageStarRating = KpiRules.StarRating(average),
             Rows = rows,
-            Combined = combined
+            Combined = combined,
+            CombinedMembers = combinedMembers
         };
     }
 
@@ -408,20 +412,22 @@ public class KpiService : IKpiService
             Kpis = kpis,
             Members = cards
                 .OrderByDescending(x => x.Score ?? -1).ThenBy(x => x.Name)
-                .Select(x => new KpiPersonScoreDto
-                {
-                    UserId = x.UserId,
-                    Name = x.Name,
-                    JobTitle = x.JobTitle,
-                    Role = x.Role,
-                    Score = x.Score,
-                    StarRating = x.StarRating,
-                    Band = x.Band,
-                    RatingsDue = x.RatingsDue,
-                    RatingsGiven = x.RatingsGiven
-                }).ToList()
+                .Select(PersonScore).ToList()
         };
     }
+
+    private static KpiPersonScoreDto PersonScore(KpiScorecardDto card) => new()
+    {
+        UserId = card.UserId,
+        Name = card.Name,
+        JobTitle = card.JobTitle,
+        Role = card.Role,
+        Score = card.Score,
+        StarRating = card.StarRating,
+        Band = card.Band,
+        RatingsDue = card.RatingsDue,
+        RatingsGiven = card.RatingsGiven
+    };
 
     private static decimal? Average(IReadOnlyCollection<decimal> values)
         => values.Count == 0 ? null : Math.Round(values.Average(), 1, MidpointRounding.AwayFromZero);

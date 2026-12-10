@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PrintFleet.WorkTracker.Api.DTOs;
+using PrintFleet.WorkTracker.Api.Models;
 using PrintFleet.WorkTracker.Api.Services;
 
 namespace PrintFleet.WorkTracker.Api.Controllers;
@@ -69,6 +70,16 @@ public class KpiController : ControllerBase
         var department = team.Combined?.DepartmentName ?? (departmentId is not null && departments.Count == 1 ? departments[0] : null);
         var name = $"kpi-scorecards-{(department is null ? "team" : Slug(department))}-{year}-{month:00}";
         return File(KpiPdf.Team(team, department), "application/pdf", $"{name}.pdf");
+    }
+
+    [HttpGet("scorecards/combined/pdf")]
+    public async Task<IActionResult> CombinedPdf([FromQuery] int year, [FromQuery] int month, [FromQuery] Guid? departmentId, CancellationToken ct)
+    {
+        var team = await _kpis.TeamAsync(year, month, departmentId, ct);
+        if (team.Combined is null)
+            throw new AppException("Choose a department to make a whole-team report.");
+        var name = $"kpi-whole-team-{Slug(team.Combined.DepartmentName ?? "team")}-{year}-{month:00}";
+        return File(KpiPdf.TeamCombined(team), "application/pdf", $"{name}.pdf");
     }
 
     [HttpGet("departments")]

@@ -281,6 +281,7 @@ export function TeamScorecardsPage() {
       <PageHeader title="Team KPIs" subtitle={`${monthLabel(year, monthNumber)} · monthly scorecards. Open a person to see each KPI${user?.role === "CEO" ? "" : " and give ratings"}.`} actions={
         <>
           <MonthInput value={month} onChange={setMonth} />
+          <PdfButton label="Whole-team report PDF" path={`/api/kpis/scorecards/combined/pdf?year=${year}&month=${monthNumber}${departmentId ? `&departmentId=${departmentId}` : ""}`} filename={`kpi-whole-team-${fileSlug(team?.combined?.departmentName ?? "team")}-${year}-${String(monthNumber).padStart(2, "0")}.pdf`} disabled={!team?.combined} />
           <PdfButton label="PDF (all scorecards)" path={`/api/kpis/scorecards/pdf?year=${year}&month=${monthNumber}${departmentId ? `&departmentId=${departmentId}` : ""}`} filename={`kpi-scorecards-${year}-${String(monthNumber).padStart(2, "0")}.pdf`} disabled={!team || team.rows.length === 0} />
           {organization ? <select aria-label="Department" className="rounded-xl border border-line bg-white px-3 py-2 text-sm" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">All departments</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select> : null}
         </>
