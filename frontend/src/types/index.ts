@@ -646,7 +646,8 @@ export type KpiScorecard = {
   userId: string;
   name: string;
   jobTitle?: string | null;
-  role: Role;
+  /** "Team" on a whole-team combined scorecard. */
+  role: Role | "Team";
   departmentName?: string | null;
   year: number;
   month: number;
@@ -666,6 +667,8 @@ export type KpiTeam = {
   averageScore: number | null;
   averageStarRating: number | null;
   rows: KpiScorecard[];
+  /** The whole team's KPIs from everyone's data added together; only when one department is shown. */
+  combined: KpiScorecard | null;
 };
 
 export type KpiDepartmentItem = {
@@ -712,6 +715,7 @@ export type KpiDepartmentScore = {
   ratingsGiven: number;
   kpis: KpiDepartmentItem[];
   members: KpiPersonScore[];
+  combined: KpiScorecard | null;
 };
 
 export type KpiOrganization = {

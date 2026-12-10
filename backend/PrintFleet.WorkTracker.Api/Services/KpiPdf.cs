@@ -73,10 +73,14 @@ public static class KpiPdf
                         BodyCell(table.Cell(), card.RatingsDue == 0 ? "—" : $"{card.RatingsGiven} of {card.RatingsDue}");
                     }
                 });
-                column.Item().Text("Each person's KPIs follow, one page each.").FontSize(8).FontColor(Muted);
+                column.Item().Text(team.Combined is null
+                    ? "Each person's KPIs follow, one page each."
+                    : "The whole team's KPIs combined follow, then each person's KPIs, one page each.").FontSize(8).FontColor(Muted);
             });
             Footer(page, team.Year, team.Month);
         });
+
+        if (team.Combined is { } combined) CombinedPage(container, combined);
 
         foreach (var card in team.Rows)
         {
@@ -285,8 +289,25 @@ public static class KpiPdf
                 });
                 Footer(page, report.Year, report.Month, "KPI team report");
             });
+
+            if (team.Combined is { } combined) CombinedPage(container, combined, "KPI team report");
         }
     }).GeneratePdf();
+
+    /// <summary>A whole team's KPIs from everyone's data added together, laid out like a person's scorecard.</summary>
+    private static void CombinedPage(IDocumentContainer container, KpiScorecardDto card, string footer = "KPI scorecard") => container.Page(page =>
+    {
+        Setup(page);
+        page.Header().Element(header => PersonHeader(header, card));
+        page.Content().PaddingVertical(10).Column(column =>
+        {
+            column.Spacing(6);
+            column.Item().Text("Every KPI is worked out once from the whole team's data added together: all goals, hours logged and working days of the people it applies to. Rated KPIs use the average of the ratings given.")
+                .FontSize(8).FontColor(Muted);
+            column.Item().Element(content => ScorecardBody(content, card));
+        });
+        Footer(page, card.Year, card.Month, footer);
+    });
 
     private static string Score(decimal? value) => value is null ? "—" : Number(value.Value);
 
@@ -309,6 +330,11 @@ public static class KpiPdf
     {
         column.Item().Text($"{card.Name}  ·  {ReportService.MonthName(card.Year, card.Month)}").FontSize(18).SemiBold();
         var role = card.JobTitle ?? (card.Role == Roles.TeamLead ? "Team lead" : "Employee");
+        if (card.Role == KpiRules.TeamRole)
+        {
+            column.Item().Text($"KPI scorecard  ·  {role}").FontSize(10).FontColor(Muted);
+            return;
+        }
         column.Item().Text(card.DepartmentName is null ? $"KPI scorecard  ·  {role}" : $"KPI scorecard  ·  {role}  ·  {card.DepartmentName}").FontSize(10).FontColor(Muted);
     });
 
@@ -326,7 +352,7 @@ public static class KpiPdf
 
         if (card.Items.Count == 0)
         {
-            column.Item().Text("No KPIs apply to this person yet.").FontColor(Muted);
+            column.Item().Text(card.Role == KpiRules.TeamRole ? "No KPIs apply to this team yet." : "No KPIs apply to this person yet.").FontColor(Muted);
             return;
         }
 
