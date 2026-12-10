@@ -152,7 +152,7 @@ function RatingEditor({ card, item, onSaved }: { card: KpiScorecard; item: KpiSc
 
 export function ScorecardView({ card, onChange }: { card: KpiScorecard; onChange?: (card: KpiScorecard) => void }) {
   if (card.items.length === 0)
-    return <Empty title="No KPIs yet" body="No KPIs apply to this person yet. The Admin sets organization-wide KPIs and team leads set their department's under KPIs → Setup." />;
+    return <Empty title="No KPIs yet" body={`No KPIs apply to this ${card.role === "Team" ? "team" : "person"} yet. The Admin sets organization-wide KPIs and team leads set their department's under KPIs → Setup.`} />;
 
   return (
     <div className="space-y-4">
@@ -254,6 +254,7 @@ export function TeamScorecardsPage() {
   const organization = canViewOrganization(user?.role) || Boolean(user?.organizationReports);
   const [month, setMonth] = useState(() => new URLSearchParams(window.location.search).get("month") ?? currentMonthValue());
   const [departmentId, setDepartmentId] = useState(() => new URLSearchParams(window.location.search).get("departmentId") ?? "");
+  const [view, setView] = useState<"people" | "combined">(() => new URLSearchParams(window.location.search).get("view") === "combined" ? "combined" : "people");
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [team, setTeam] = useState<KpiTeam | null>(null);
   const [error, setError] = useState("");
@@ -284,7 +285,26 @@ export function TeamScorecardsPage() {
           {organization ? <select aria-label="Department" className="rounded-xl border border-line bg-white px-3 py-2 text-sm" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">All departments</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select> : null}
         </>
       } />
-      {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : !team ? <Loading /> : team.rows.length === 0 ? (
+      {team && (team.rows.length > 0 || team.combined) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-line bg-white p-1 text-sm" role="tablist" aria-label="Team KPI view">
+            {([["people", "People"], ["combined", "Whole team combined"]] as const).map(([key, text]) => (
+              <button key={key} type="button" role="tab" aria-selected={view === key} className={`rounded-lg px-3 py-1.5 font-semibold ${view === key ? "bg-ink text-white" : "text-muted hover:text-ink"}`} onClick={() => setView(key)}>{text}</button>
+            ))}
+          </div>
+          {view === "combined" && team.combined ? <span className="text-xs text-muted">{team.combined.name} · {team.combined.jobTitle}</span> : null}
+        </div>
+      ) : null}
+      {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-rose-800">{error}</div> : !team ? <Loading /> : view === "combined" ? (
+        team.combined ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">Each KPI below is worked out once for the whole team, from everyone's data added together: all their goals, hours logged and working days (so man-days are person-days across the team). Rated KPIs use the average of the ratings given. This is different from the team's average score, which averages each person's overall score.</p>
+            <ScorecardView card={team.combined} />
+          </div>
+        ) : (
+          <Empty title="Choose a department" body="The whole-team view combines one department's data. Choose a department above to see it." />
+        )
+      ) : team.rows.length === 0 ? (
         <Empty title="Nobody to show" body="There are no active employees or team leads here." />
       ) : (
         <>
@@ -414,24 +434,30 @@ export function TeamsKpiPage() {
   );
 }
 
+const NO_DEPARTMENT = "00000000-0000-0000-0000-000000000000";
+
 function TeamDetail({ team, month }: { team: KpiDepartmentScore; month: string }) {
-  const teamLink = team.departmentId === "00000000-0000-0000-0000-000000000000" ? `/kpis/team?month=${month}` : `/kpis/team?month=${month}&departmentId=${team.departmentId}`;
+  const teamLink = team.departmentId === NO_DEPARTMENT ? `/kpis/team?month=${month}` : `/kpis/team?month=${month}&departmentId=${team.departmentId}`;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div>
-        <div className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">KPIs · team average</div>
-        {team.kpis.length === 0 ? <p className="text-sm text-muted">No KPIs apply to this team yet.</p> : (
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold tracking-wide text-muted uppercase">KPIs · whole team combined{team.combined?.score != null ? ` · score ${team.combined.score}` : ""}</span>
+          {team.combined && team.departmentId !== NO_DEPARTMENT ? <Link className="text-xs font-semibold text-brass hover:underline" to={`${teamLink}&view=combined`}>Open whole-team KPIs</Link> : null}
+        </div>
+        {!team.combined || team.combined.items.length === 0 ? <p className="text-sm text-muted">No KPIs apply to this team yet.</p> : (
           <div className="space-y-2">
-            {team.kpis.map((kpi) => (
+            {team.combined.items.map((kpi) => (
               <div key={kpi.kpiId} className="text-sm">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-semibold">{kpi.name}{kpi.organizationWide ? <span className="ml-1 text-xs font-normal text-muted">· org-wide</span> : null}</span>
-                  <span className="text-xs whitespace-nowrap text-muted tabular-nums">{formatValue(kpi.averageActual, kpi.unit)} of {formatTarget(kpi.target, kpi.unit)} · {kpi.withData}/{kpi.appliesTo}</span>
+                  <span className="text-xs whitespace-nowrap text-muted tabular-nums">{formatValue(kpi.actual, kpi.unit)} of {formatTarget(kpi.target, kpi.unit)}</span>
                 </div>
                 <div className="mt-1 flex items-center gap-2">
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200"><div className={`h-full rounded-full ${barTone(kpi.averageAchievement)}`} style={{ width: `${kpi.averageAchievement ?? 0}%` }} /></div>
-                  <span className="w-12 text-right text-xs font-semibold tabular-nums">{kpi.averageAchievement === null ? "—" : `${kpi.averageAchievement}%`}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200"><div className={`h-full rounded-full ${barTone(kpi.achievement)}`} style={{ width: `${kpi.achievement ?? 0}%` }} /></div>
+                  <span className="w-12 text-right text-xs font-semibold tabular-nums">{kpi.achievement === null ? "—" : `${kpi.achievement}%`}</span>
                 </div>
+                {kpi.basis ? <div className="mt-0.5 text-xs text-muted">{kpi.basis}</div> : null}
               </div>
             ))}
           </div>

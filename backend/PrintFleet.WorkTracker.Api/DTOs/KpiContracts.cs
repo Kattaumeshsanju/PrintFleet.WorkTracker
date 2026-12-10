@@ -121,6 +121,11 @@ public class KpiTeamDto
     public decimal? AverageScore { get; set; }
     public int? AverageStarRating { get; set; }
     public List<KpiScorecardDto> Rows { get; set; } = [];
+    /// <summary>
+    /// The whole team's KPIs worked out from everyone's data added together (all goals, hours and working days),
+    /// when one department is shown. Null for several departments at once.
+    /// </summary>
+    public KpiScorecardDto? Combined { get; set; }
 }
 
 /// <summary>Every department's KPI scoring side by side, for the Admin and the organization.</summary>
@@ -161,6 +166,8 @@ public class KpiDepartmentScoreDto
     public int RatingsGiven { get; set; }
     public List<KpiDepartmentItemDto> Kpis { get; set; } = [];
     public List<KpiPersonScoreDto> Members { get; set; } = [];
+    /// <summary>The whole team's KPIs from everyone's data added together.</summary>
+    public KpiScorecardDto? Combined { get; set; }
 }
 
 /// <summary>One KPI averaged over the people of a department it applies to.</summary>

@@ -66,7 +66,7 @@ public class KpiController : ControllerBase
     {
         var team = await _kpis.TeamAsync(year, month, departmentId, ct);
         var departments = team.Rows.Select(x => x.DepartmentName).Distinct().ToList();
-        var department = departmentId is not null && departments.Count == 1 ? departments[0] : null;
+        var department = team.Combined?.DepartmentName ?? (departmentId is not null && departments.Count == 1 ? departments[0] : null);
         var name = $"kpi-scorecards-{(department is null ? "team" : Slug(department))}-{year}-{month:00}";
         return File(KpiPdf.Team(team, department), "application/pdf", $"{name}.pdf");
     }

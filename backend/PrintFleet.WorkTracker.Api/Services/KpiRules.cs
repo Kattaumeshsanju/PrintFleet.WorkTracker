@@ -8,6 +8,9 @@ public static class KpiRules
     public const decimal MinRating = 1m;
     public const decimal MaxRating = 5m;
 
+    /// <summary>The role shown on a whole-team combined scorecard.</summary>
+    public const string TeamRole = "Team";
+
     /// <summary>Only employees and team leads get a scorecard; the Admin and the CEO are not scored.</summary>
     public static bool IsScored(string role) => role is Roles.TeamMember or Roles.TeamLead;
 

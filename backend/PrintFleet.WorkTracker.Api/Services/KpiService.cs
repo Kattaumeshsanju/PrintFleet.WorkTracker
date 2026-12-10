@@ -273,27 +273,47 @@ public class KpiService : IKpiService
         EnsureMonth(year, month);
         var me = await MeAsync(ct);
         var query = _db.Users.AsNoTracking().Include(x => x.Department)
-            .Where(x => x.IsActive && (x.Role == Roles.TeamMember || x.Role == Roles.TeamLead) && x.Id != _current.UserId);
+            .Where(x => x.IsActive && (x.Role == Roles.TeamMember || x.Role == Roles.TeamLead));
+        Guid? scope = null;
         if (me.Role is Roles.Admin or Roles.Ceo || me.OrganizationReports)
         {
-            if (departmentId is Guid id && id != Guid.Empty) query = query.Where(x => x.DepartmentId == id);
+            if (departmentId is Guid id && id != Guid.Empty)
+            {
+                query = query.Where(x => x.DepartmentId == id);
+                scope = id;
+            }
         }
         else if (me.Role == Roles.TeamLead && me.DepartmentId is Guid mine)
+        {
             query = query.Where(x => x.DepartmentId == mine);
+            scope = mine;
+        }
         else
             throw new AppException("Only team leads and the organization can see team scorecards.", StatusCodes.Status403Forbidden);
 
-        var people = await query.OrderBy(x => x.Name).ToListAsync(ct);
-        var rows = await BuildAsync(people, year, month, me, ct);
+        // Everyone in the team counts toward the combined view; the person looking is left out of the list of rows.
+        var everyone = await query.OrderBy(x => x.Name).ToListAsync(ct);
+        if (scope is null) everyone = everyone.Where(x => x.Id != _current.UserId).ToList();
+        var batch = await LoadAsync(everyone, year, month, me, ct);
+        var rows = batch.Cards.Where(x => x.UserId != _current.UserId).ToList();
         var scored = rows.Where(x => x.Score is not null).Select(x => x.Score!.Value).ToList();
         decimal? average = scored.Count == 0 ? null : Math.Round(scored.Average(), 1, MidpointRounding.AwayFromZero);
+        KpiScorecardDto? combined = null;
+        if (scope is Guid teamId)
+        {
+            var name = everyone.FirstOrDefault()?.Department?.Name
+                ?? await _db.Departments.AsNoTracking().Where(x => x.Id == teamId).Select(x => x.Name).FirstOrDefaultAsync(ct)
+                ?? "Team";
+            combined = Combined(batch, everyone.Select(x => x.Id), $"{name} team", name);
+        }
         return new KpiTeamDto
         {
             Year = year,
             Month = month,
             AverageScore = average,
             AverageStarRating = KpiRules.StarRating(average),
-            Rows = rows
+            Rows = rows,
+            Combined = combined
         };
     }
 
@@ -307,13 +327,20 @@ public class KpiService : IKpiService
         var people = await _db.Users.AsNoTracking().Include(x => x.Department)
             .Where(x => x.IsActive && (x.Role == Roles.TeamMember || x.Role == Roles.TeamLead) && x.Id != _current.UserId)
             .OrderBy(x => x.Name).ToListAsync(ct);
-        var cards = await BuildAsync(people, year, month, me, ct);
+        var batch = await LoadAsync(people, year, month, me, ct);
+        var cards = batch.Cards;
 
         var departments = people.Zip(cards)
             .GroupBy(x => x.First.DepartmentId ?? Guid.Empty)
-            .Select(group => DepartmentScore(group.Key, group.First().First.Department?.Name ?? "No department",
-                group.Where(x => x.First.Role == Roles.TeamLead).Select(x => x.First.Name).ToList(),
-                group.Select(x => x.Second).ToList()))
+            .Select(group =>
+            {
+                var name = group.First().First.Department?.Name ?? "No department";
+                var team = DepartmentScore(group.Key, name,
+                    group.Where(x => x.First.Role == Roles.TeamLead).Select(x => x.First.Name).ToList(),
+                    group.Select(x => x.Second).ToList());
+                team.Combined = Combined(batch, group.Select(x => x.First.Id), group.Key == Guid.Empty ? name : $"{name} team", group.Key == Guid.Empty ? null : name);
+                return team;
+            })
             .OrderBy(x => x.AverageScore is null).ThenByDescending(x => x.AverageScore).ThenBy(x => x.DepartmentName)
             .ToList();
         var rank = 0;
@@ -436,23 +463,27 @@ public class KpiService : IKpiService
     }
 
     private async Task<List<KpiScorecardDto>> BuildAsync(IReadOnlyList<User> people, int year, int month, Viewer me, CancellationToken ct)
+        => (await LoadAsync(people, year, month, me, ct)).Cards;
+
+    private async Task<KpiBatch> LoadAsync(IReadOnlyList<User> people, int year, int month, Viewer me, CancellationToken ct)
     {
-        if (people.Count == 0) return [];
+        var start = new DateOnly(year, month, 1);
+        var end = start.AddMonths(1);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var asOf = end.AddDays(-1) < today ? end.AddDays(-1) : today;
+        var started = start <= today;
+        if (people.Count == 0)
+            return new KpiBatch { Year = year, Month = month, Kpis = [], Ratings = [], Raters = [], Started = started, AsOf = asOf };
+
         var userIds = people.Select(x => x.Id).ToArray();
         var departmentIds = people.Select(x => x.DepartmentId).Distinct().ToList();
         var kpis = Order(await _db.KpiDefinitions.AsNoTracking().Include(x => x.WorkCategory)
             .Where(x => x.IsActive && (x.DepartmentId == null || departmentIds.Contains(x.DepartmentId)))
             .ToListAsync(ct)).ToList();
 
-        var start = new DateOnly(year, month, 1);
-        var end = start.AddMonths(1);
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var asOf = end.AddDays(-1) < today ? end.AddDays(-1) : today;
-        var started = start <= today;
-
         var goals = await _db.MonthlyTasks.AsNoTracking()
             .Where(x => userIds.Contains(x.Sheet.UserId) && x.Sheet.Year == year && x.Sheet.Month == month)
-            .Select(x => new { x.Sheet.UserId, x.WorkCategoryId, x.Status, x.ProgressPercent, x.EstimatedHours, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate })
+            .Select(x => new KpiGoal(x.Sheet.UserId, x.WorkCategoryId, x.Status, x.ProgressPercent, x.EstimatedHours, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate))
             .ToListAsync(ct);
         var goalsByUser = goals.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.ToList());
 
@@ -486,130 +517,210 @@ public class KpiService : IKpiService
         var raterIds = ratings.Select(x => x.RatedById).Distinct().ToList();
         var raters = await _db.Users.AsNoTracking().Where(x => raterIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 
-        var cards = new List<KpiScorecardDto>();
+        var batch = new KpiBatch { Year = year, Month = month, Kpis = kpis, Ratings = ratings, Raters = raters, Started = started, AsOf = asOf };
         foreach (var person in people)
         {
-            var mine = goalsByUser.GetValueOrDefault(person.Id) ?? [];
             minutesByUser.TryGetValue(person.Id, out var dayMinutes);
             marksByUser.TryGetValue(person.Id, out var marks);
             var days = ReportService.ScoreDays(elapsed, dayMinutes, marks, calendar, person.DepartmentId);
-            var loggedHours = WorkMetrics.Hours(dayMinutes?.Values.Sum() ?? 0);
-            var plannedHours = mine.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).Sum(x => x.EstimatedHours);
+            var input = new KpiInputs(person.Id, person.Role, person.DepartmentId,
+                goalsByUser.GetValueOrDefault(person.Id) ?? [], dayMinutes?.Values.Sum() ?? 0, days.Available, days.Submitted);
+            batch.Inputs[person.Id] = input;
 
-            var items = new List<KpiScoreItemDto>();
-            foreach (var kpi in kpis.Where(x => KpiRules.AppliesTo(x, person.Role, person.DepartmentId)))
-            {
-                decimal? actual = null;
-                string? basis = null;
-                KpiRating? rating = null;
-                var kpiGoals = kpi.WorkCategoryId is Guid categoryId && KpiRules.IsGoalBased(kpi.Measure)
-                    ? mine.Where(x => x.WorkCategoryId == categoryId).ToList()
-                    : mine;
-                var counted = kpiGoals.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).ToList();
-                var completed = counted.Count(x => x.Status == TaskStatuses.Completed);
-                var noun = kpi.WorkCategory is null ? "goals" : kpi.WorkCategory.Name;
-                switch (kpi.Measure)
-                {
-                    case KpiMeasures.PlanCompletion:
-                        actual = started ? WorkRecords.PlanCompletion(kpiGoals.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours))) : null;
-                        basis = counted.Count == 0 ? "No goals in the plan" : $"{completed} of {counted.Count} {noun} completed";
-                        break;
-                    case KpiMeasures.TaskCompletion:
-                    {
-                        var progress = KpiRules.TaskProgress(kpiGoals.Select(x => (x.Status, x.ProgressPercent)));
-                        actual = started ? progress.Percent : null;
-                        basis = progress.Planned == 0 ? "No goals in the plan" : $"Average progress of {progress.Planned} planned {noun} ({progress.Completed} completed)";
-                        break;
-                    }
-                    case KpiMeasures.ClosureRatio:
-                        actual = started ? KpiRules.Rate(completed, counted.Count) : null;
-                        basis = counted.Count == 0 ? $"No {noun} received" : $"{completed} of {counted.Count} closed";
-                        break;
-                    case KpiMeasures.ScheduleAdherence:
-                    {
-                        var schedule = KpiRules.ScheduleAdherence(kpiGoals.Select(x => (x.Status, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate)), asOf);
-                        actual = started ? schedule.Percent : null;
-                        var delay = schedule.ActualDays - schedule.PlannedDays;
-                        var verdict = delay > 0 ? $"{delay} days late" : delay < 0 ? $"{-delay} days early" : "on plan";
-                        basis = schedule.PlannedDays == 0 ? "No goals finished or overdue yet" : $"Planned {schedule.PlannedDays} days, took {schedule.ActualDays} ({verdict})";
-                        break;
-                    }
-                    case KpiMeasures.ClosureDays:
-                    {
-                        var closure = KpiRules.ClosureDays(counted.Select(x => (x.Status, x.PlannedStartDate, x.ActualEndDate)));
-                        actual = started ? closure.Average : null;
-                        basis = closure.Closed == 0 ? $"No {noun} closed yet" : $"Average over {closure.Closed} closed";
-                        break;
-                    }
-                    case KpiMeasures.OnTimeDelivery:
-                    {
-                        var onTime = KpiRules.OnTime(kpiGoals.Select(x => (x.Status, x.PlannedEndDate, x.ActualEndDate)), asOf);
-                        actual = started ? onTime.Percent : null;
-                        basis = onTime.Due == 0 ? "No goals due yet" : $"{onTime.OnTime} of {onTime.Due} {noun} on time";
-                        break;
-                    }
-                    case KpiMeasures.HoursAttainment:
-                        actual = started ? KpiRules.Rate(loggedHours, plannedHours) : null;
-                        basis = plannedHours == 0 ? "No planned hours" : $"{loggedHours:0.#}h logged of {plannedHours:0.#}h planned";
-                        break;
-                    case KpiMeasures.Utilization:
-                        actual = KpiRules.Rate(loggedHours, days.Available * ReportService.ExpectedHoursPerDay);
-                        basis = days.Available == 0 ? "No working days yet" : $"{loggedHours:0.#}h logged over {days.Available} working days";
-                        break;
-                    case KpiMeasures.UpdateCompliance:
-                        actual = KpiRules.Rate(days.Submitted, days.Available);
-                        basis = days.Available == 0 ? "No working days yet" : $"{days.Submitted} of {days.Available} working days submitted";
-                        break;
-                    case KpiMeasures.Rating:
-                        rating = ratings.FirstOrDefault(x => x.KpiDefinitionId == kpi.Id && x.UserId == person.Id);
-                        actual = rating?.Score;
-                        basis = rating is null ? "Not rated yet" : null;
-                        break;
-                }
-                var achievement = KpiRules.Achievement(actual, kpi.Target, KpiRules.LowerIsBetter(kpi.Measure));
-                items.Add(new KpiScoreItemDto
-                {
-                    KpiId = kpi.Id,
-                    Name = kpi.Name,
-                    Description = kpi.Description,
-                    Measure = kpi.Measure,
-                    Unit = KpiRules.Unit(kpi.Measure),
-                    OrganizationWide = kpi.DepartmentId is null,
-                    LowerIsBetter = KpiRules.LowerIsBetter(kpi.Measure),
-                    WorkCategoryName = KpiRules.IsGoalBased(kpi.Measure) ? kpi.WorkCategory?.Name : null,
-                    Target = kpi.Target,
-                    Weight = kpi.Weight,
-                    Actual = actual,
-                    Achievement = achievement,
-                    StarRating = KpiRules.StarRating(achievement),
-                    Basis = basis,
-                    Comment = rating?.Comment,
-                    RatedByName = rating is null ? null : raters.GetValueOrDefault(rating.RatedById),
-                    RatedAt = rating?.RatedAt
-                });
-            }
-
-            var score = KpiRules.Score(items.Select(x => (x.Weight, x.Achievement)));
-            cards.Add(new KpiScorecardDto
-            {
-                UserId = person.Id,
-                Name = person.Name,
-                JobTitle = person.JobTitle,
-                Role = person.Role,
-                DepartmentName = person.Department?.Name,
-                Year = year,
-                Month = month,
-                Score = score,
-                Band = KpiRules.Band(score),
-                StarRating = KpiRules.StarRating(score),
-                WeightTotal = items.Sum(x => x.Weight),
-                RatingsDue = items.Count(x => x.Measure == KpiMeasures.Rating),
-                RatingsGiven = items.Count(x => x.Measure == KpiMeasures.Rating && x.Actual is not null),
-                CanRate = started && KpiRules.CanRate(_current.UserId, me.Role, me.DepartmentId, person.Id, person.Role, person.DepartmentId),
-                Items = items
-            });
+            var items = kpis.Where(x => KpiRules.AppliesTo(x, person.Role, person.DepartmentId))
+                .Select(kpi => ScoreItem(kpi, [input], batch, combined: false))
+                .ToList();
+            batch.Cards.Add(Card(batch, person.Id, person.Name, person.JobTitle, person.Role, person.Department?.Name, items,
+                started && KpiRules.CanRate(_current.UserId, me.Role, me.DepartmentId, person.Id, person.Role, person.DepartmentId)));
         }
-        return cards;
+        return batch;
+    }
+
+    /// <summary>
+    /// The whole team's scorecard: each KPI is worked out once from the data of everyone it applies to, added together
+    /// (all their goals, hours logged and working days), so it reads exactly like a person's scorecard.
+    /// Rated KPIs use the average of the ratings given.
+    /// </summary>
+    internal static KpiScorecardDto? Combined(KpiBatch batch, IEnumerable<Guid> people, string teamName, string? departmentName)
+    {
+        var inputs = people.Select(id => batch.Inputs.GetValueOrDefault(id)).OfType<KpiInputs>().ToList();
+        if (inputs.Count == 0) return null;
+        var items = new List<ScoredItem>();
+        foreach (var kpi in batch.Kpis)
+        {
+            var applies = inputs.Where(x => KpiRules.AppliesTo(kpi, x.Role, x.DepartmentId)).ToList();
+            if (applies.Count > 0) items.Add(ScoreItem(kpi, applies, batch, combined: true));
+        }
+        var title = $"Whole team combined · {inputs.Count} {(inputs.Count == 1 ? "person" : "people")}";
+        return Card(batch, Guid.Empty, teamName, title, KpiRules.TeamRole, departmentName, items, canRate: false);
+    }
+
+    private static KpiScorecardDto Card(KpiBatch batch, Guid id, string name, string? jobTitle, string role, string? departmentName, List<ScoredItem> items, bool canRate)
+    {
+        var score = KpiRules.Score(items.Select(x => (x.Weight, x.Achievement)));
+        var ratingItems = items.Where(x => x.Measure == KpiMeasures.Rating).ToList();
+        return new KpiScorecardDto
+        {
+            UserId = id,
+            Name = name,
+            JobTitle = jobTitle,
+            Role = role,
+            DepartmentName = departmentName,
+            Year = batch.Year,
+            Month = batch.Month,
+            Score = score,
+            Band = KpiRules.Band(score),
+            StarRating = KpiRules.StarRating(score),
+            WeightTotal = items.Sum(x => x.Weight),
+            RatingsDue = ratingItems.Sum(x => x.RatingsDue),
+            RatingsGiven = ratingItems.Sum(x => x.RatingsGiven),
+            CanRate = canRate,
+            Items = items.Select(x => x.Item).ToList()
+        };
+    }
+
+    internal sealed record ScoredItem(KpiScoreItemDto Item, int RatingsDue, int RatingsGiven)
+    {
+        public int Weight => Item.Weight;
+        public decimal? Achievement => Item.Achievement;
+        public string Measure => Item.Measure;
+    }
+
+    /// <summary>Scores one KPI from one person's data, or from several people's data added together.</summary>
+    internal static ScoredItem ScoreItem(KpiDefinition kpi, IReadOnlyList<KpiInputs> inputs, KpiBatch batch, bool combined)
+    {
+        decimal? actual = null;
+        string? basis = null;
+        KpiRating? rating = null;
+        var started = batch.Started;
+        var goals = inputs.SelectMany(x => x.Goals).ToList();
+        var kpiGoals = kpi.WorkCategoryId is Guid categoryId && KpiRules.IsGoalBased(kpi.Measure)
+            ? goals.Where(x => x.WorkCategoryId == categoryId).ToList()
+            : goals;
+        var counted = kpiGoals.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).ToList();
+        var completed = counted.Count(x => x.Status == TaskStatuses.Completed);
+        var noun = kpi.WorkCategory is null ? "goals" : kpi.WorkCategory.Name;
+        var loggedHours = WorkMetrics.Hours(inputs.Sum(x => x.LoggedMinutes));
+        var plannedHours = goals.Where(x => ExecutiveMetrics.CountsTowardPlan(x.Status)).Sum(x => x.EstimatedHours);
+        var available = inputs.Sum(x => x.AvailableDays);
+        var submitted = inputs.Sum(x => x.SubmittedDays);
+        var dayWord = combined ? "person-days" : "working days";
+        var ratingsDue = 0;
+        var ratingsGiven = 0;
+        switch (kpi.Measure)
+        {
+            case KpiMeasures.PlanCompletion:
+                actual = started ? WorkRecords.PlanCompletion(kpiGoals.Select(x => (x.Status, x.ProgressPercent, x.EstimatedHours))) : null;
+                basis = counted.Count == 0 ? "No goals in the plan" : $"{completed} of {counted.Count} {noun} completed";
+                break;
+            case KpiMeasures.TaskCompletion:
+            {
+                var progress = KpiRules.TaskProgress(kpiGoals.Select(x => (x.Status, x.ProgressPercent)));
+                actual = started ? progress.Percent : null;
+                basis = progress.Planned == 0 ? "No goals in the plan" : $"Average progress of {progress.Planned} planned {noun} ({progress.Completed} completed)";
+                break;
+            }
+            case KpiMeasures.ClosureRatio:
+                actual = started ? KpiRules.Rate(completed, counted.Count) : null;
+                basis = counted.Count == 0 ? $"No {noun} received" : $"{completed} of {counted.Count} closed";
+                break;
+            case KpiMeasures.ScheduleAdherence:
+            {
+                var schedule = KpiRules.ScheduleAdherence(kpiGoals.Select(x => (x.Status, x.PlannedStartDate, x.PlannedEndDate, x.ActualEndDate)), batch.AsOf);
+                actual = started ? schedule.Percent : null;
+                var delay = schedule.ActualDays - schedule.PlannedDays;
+                var verdict = delay > 0 ? $"{delay} days late" : delay < 0 ? $"{-delay} days early" : "on plan";
+                basis = schedule.PlannedDays == 0 ? "No goals finished or overdue yet" : $"Planned {schedule.PlannedDays} days, took {schedule.ActualDays} ({verdict})";
+                break;
+            }
+            case KpiMeasures.ClosureDays:
+            {
+                var closure = KpiRules.ClosureDays(counted.Select(x => (x.Status, x.PlannedStartDate, x.ActualEndDate)));
+                actual = started ? closure.Average : null;
+                basis = closure.Closed == 0 ? $"No {noun} closed yet" : $"Average over {closure.Closed} closed";
+                break;
+            }
+            case KpiMeasures.OnTimeDelivery:
+            {
+                var onTime = KpiRules.OnTime(kpiGoals.Select(x => (x.Status, x.PlannedEndDate, x.ActualEndDate)), batch.AsOf);
+                actual = started ? onTime.Percent : null;
+                basis = onTime.Due == 0 ? "No goals due yet" : $"{onTime.OnTime} of {onTime.Due} {noun} on time";
+                break;
+            }
+            case KpiMeasures.HoursAttainment:
+                actual = started ? KpiRules.Rate(loggedHours, plannedHours) : null;
+                basis = plannedHours == 0 ? "No planned hours" : $"{loggedHours:0.#}h logged of {plannedHours:0.#}h planned";
+                break;
+            case KpiMeasures.Utilization:
+                actual = KpiRules.Rate(loggedHours, available * ReportService.ExpectedHoursPerDay);
+                basis = available == 0 ? "No working days yet" : $"{loggedHours:0.#}h logged over {available} {dayWord}";
+                break;
+            case KpiMeasures.UpdateCompliance:
+                actual = KpiRules.Rate(submitted, available);
+                basis = available == 0 ? "No working days yet" : $"{submitted} of {available} {dayWord} submitted";
+                break;
+            case KpiMeasures.Rating:
+            {
+                var ids = inputs.Select(x => x.UserId).ToHashSet();
+                var given = batch.Ratings.Where(x => x.KpiDefinitionId == kpi.Id && ids.Contains(x.UserId)).ToList();
+                ratingsDue = inputs.Count;
+                ratingsGiven = given.Count;
+                if (combined)
+                {
+                    actual = given.Count == 0 ? null : Math.Round(given.Average(x => x.Score), 1, MidpointRounding.AwayFromZero);
+                    basis = given.Count == 0 ? "Nobody rated yet"
+                        : $"Average of {given.Count} rating{(given.Count == 1 ? "" : "s")}{(inputs.Count > given.Count ? $" ({inputs.Count - given.Count} not rated yet)" : "")}";
+                }
+                else
+                {
+                    rating = given.FirstOrDefault();
+                    actual = rating?.Score;
+                    basis = rating is null ? "Not rated yet" : null;
+                }
+                break;
+            }
+        }
+        var achievement = KpiRules.Achievement(actual, kpi.Target, KpiRules.LowerIsBetter(kpi.Measure));
+        var item = new KpiScoreItemDto
+        {
+            KpiId = kpi.Id,
+            Name = kpi.Name,
+            Description = kpi.Description,
+            Measure = kpi.Measure,
+            Unit = KpiRules.Unit(kpi.Measure),
+            OrganizationWide = kpi.DepartmentId is null,
+            LowerIsBetter = KpiRules.LowerIsBetter(kpi.Measure),
+            WorkCategoryName = KpiRules.IsGoalBased(kpi.Measure) ? kpi.WorkCategory?.Name : null,
+            Target = kpi.Target,
+            Weight = kpi.Weight,
+            Actual = actual,
+            Achievement = achievement,
+            StarRating = KpiRules.StarRating(achievement),
+            Basis = basis,
+            Comment = rating?.Comment,
+            RatedByName = rating is null ? null : batch.Raters.GetValueOrDefault(rating.RatedById),
+            RatedAt = rating?.RatedAt
+        };
+        return new ScoredItem(item, ratingsDue, ratingsGiven);
+    }
+
+    internal sealed record KpiGoal(Guid UserId, Guid? WorkCategoryId, string Status, int ProgressPercent, decimal EstimatedHours,
+        DateOnly PlannedStartDate, DateOnly PlannedEndDate, DateOnly? ActualEndDate);
+
+    /// <summary>What one person's KPIs are worked out from.</summary>
+    internal sealed record KpiInputs(Guid UserId, string Role, Guid? DepartmentId, List<KpiGoal> Goals, int LoggedMinutes, int AvailableDays, int SubmittedDays);
+
+    internal sealed class KpiBatch
+    {
+        public required int Year { get; init; }
+        public required int Month { get; init; }
+        public required List<KpiDefinition> Kpis { get; init; }
+        public required List<KpiRating> Ratings { get; init; }
+        public required Dictionary<Guid, string> Raters { get; init; }
+        public required bool Started { get; init; }
+        public required DateOnly AsOf { get; init; }
+        public Dictionary<Guid, KpiInputs> Inputs { get; } = [];
+        public List<KpiScorecardDto> Cards { get; } = [];
     }
 
     // ---- Helpers ----
