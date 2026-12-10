@@ -126,6 +126,8 @@ public class KpiTeamDto
     /// when one department is shown. Null for several departments at once.
     /// </summary>
     public KpiScorecardDto? Combined { get; set; }
+    /// <summary>Everyone counted in <see cref="Combined"/> (the person looking included), best score first.</summary>
+    public List<KpiPersonScoreDto> CombinedMembers { get; set; } = [];
 }
 
 /// <summary>Every department's KPI scoring side by side, for the Admin and the organization.</summary>

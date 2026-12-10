@@ -294,6 +294,67 @@ public static class KpiPdf
         }
     }).GeneratePdf();
 
+    /// <summary>
+    /// The whole-team report: the team's KPIs worked out from everyone's data added together, then each person's
+    /// overall score for context.
+    /// </summary>
+    public static byte[] TeamCombined(KpiTeamDto team) => Document.Create(container =>
+    {
+        var card = team.Combined ?? throw new InvalidOperationException("No combined scorecard.");
+        var month = ReportService.MonthName(team.Year, team.Month);
+        var leads = team.CombinedMembers.Where(x => x.Role == Roles.TeamLead).Select(x => x.Name).ToList();
+        var scored = team.CombinedMembers.Where(x => x.Score is not null).Select(x => x.Score!.Value).ToList();
+        decimal? average = scored.Count == 0 ? null : Math.Round(scored.Average(), 1, MidpointRounding.AwayFromZero);
+        container.Page(page =>
+        {
+            Setup(page);
+            page.Header().Column(column =>
+            {
+                column.Item().Text($"{card.DepartmentName ?? card.Name}  ·  {month}").FontSize(18).SemiBold();
+                var lead = leads.Count == 0 ? "No team lead" : $"Team lead: {string.Join(", ", leads)}";
+                column.Item().Text($"Whole-team KPI report  ·  {lead}  ·  {team.CombinedMembers.Count} {(team.CombinedMembers.Count == 1 ? "person" : "people")}").FontSize(10).FontColor(Muted);
+            });
+            page.Content().PaddingVertical(10).Column(column =>
+            {
+                column.Spacing(8);
+                column.Item().Text("Every KPI is worked out once from the whole team's data added together: all goals, hours logged and working days of the people it applies to. Rated KPIs use the average of the ratings given.")
+                    .FontSize(8).FontColor(Muted);
+                column.Item().Element(content => ScorecardBody(content, card));
+
+                column.Item().PaddingTop(6).Text("People").SemiBold();
+                column.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(columns =>
+                    {
+                        columns.RelativeColumn(3);
+                        columns.RelativeColumn(2.4f);
+                        columns.RelativeColumn(1);
+                        columns.RelativeColumn(1);
+                        columns.RelativeColumn(2);
+                        columns.RelativeColumn(1.3f);
+                    });
+                    table.Header(header =>
+                    {
+                        foreach (var heading in new[] { "Person", "Role", "Score", "Rating", "Band", "Lead ratings" })
+                            HeaderCell(header.Cell(), heading);
+                    });
+                    foreach (var person in team.CombinedMembers)
+                    {
+                        BodyCell(table.Cell(), person.Name, bold: true);
+                        BodyCell(table.Cell(), person.JobTitle ?? (person.Role == Roles.TeamLead ? "Team lead" : "Employee"));
+                        BodyCell(table.Cell(), Score(person.Score), bold: true);
+                        BodyCell(table.Cell(), Rating(person.StarRating));
+                        BodyCell(table.Cell(), person.Band ?? "No data yet");
+                        BodyCell(table.Cell(), person.RatingsDue == 0 ? "—" : $"{person.RatingsGiven} of {person.RatingsDue}");
+                    }
+                });
+                column.Item().Text($"Average of people's overall scores: {Score(average)} ({scored.Count} of {team.CombinedMembers.Count} scored). This can differ from the whole-team score above, which works each KPI out from the team's data added together.")
+                    .FontSize(7.5f).FontColor(Muted);
+            });
+            Footer(page, team.Year, team.Month, "Whole-team KPI report");
+        });
+    }).GeneratePdf();
+
     /// <summary>A whole team's KPIs from everyone's data added together, laid out like a person's scorecard.</summary>
     private static void CombinedPage(IDocumentContainer container, KpiScorecardDto card, string footer = "KPI scorecard") => container.Page(page =>
     {
