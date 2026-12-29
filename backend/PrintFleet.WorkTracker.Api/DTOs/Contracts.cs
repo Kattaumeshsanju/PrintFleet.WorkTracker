@@ -405,6 +405,7 @@ public class CalendarDto
     public int Month { get; set; }
     public Guid UserId { get; set; }
     public string UserName { get; set; } = "";
+    public bool MonthLocked { get; set; }
     public IReadOnlyList<CalendarDayDto> Days { get; set; } = [];
 }
 

@@ -319,7 +319,7 @@ public class DailyWorkService : IDailyWorkService
             });
         }
 
-        return new CalendarDto { Year = year, Month = month, UserId = user.Id, UserName = user.Name, Days = days };
+        return new CalendarDto { Year = year, Month = month, UserId = user.Id, UserName = user.Name, MonthLocked = await IsMonthLocked(target, start, ct), Days = days };
     }
 
     public async Task<MonthTimelineDto> GetMonthTimelineAsync(int year, int month, Guid? userId, CancellationToken ct)
