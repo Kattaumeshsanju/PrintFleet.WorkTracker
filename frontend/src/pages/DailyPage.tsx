@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MonthCalendar } from "../calendar/MonthCalendar";
 import { useAuth } from "../auth/AuthContext";
+import { DayModal } from "../components/DayModal";
 import { WorkEntryModal } from "../components/WorkEntryModal";
 import { Badge, Button, inputClass, Loading, PageHeader, Panel, useToast } from "../components/ui";
 import { CheckCircle2, ChevronLeft, ChevronRight, Coffee, Palmtree, Plane, Plus, Send } from "lucide-react";
@@ -23,6 +24,8 @@ export function DailyPage() {
   const [people, setPeople] = useState<User[]>([]);
   const [editing, setEditing] = useState<DailyEntry | null>(null);
   const [open, setOpen] = useState(false);
+  const [dayOpen, setDayOpen] = useState(false);
+  const latestLoad = useRef(0);
   const [selected, setSelected] = useState<DailyEntry | null>(null);
   const [error, setError] = useState("");
   const admin = user?.role === "Admin";
@@ -30,6 +33,7 @@ export function DailyPage() {
   const target = userId || user?.id || "";
 
   async function load(nextDate = date, nextUser = userId) {
+    const request = ++latestLoad.current;
     const owner = reviewer && nextUser ? nextUser : undefined;
     const query = new URLSearchParams({ date: nextDate });
     if (owner) query.set("userId", owner);
@@ -42,6 +46,7 @@ export function DailyPage() {
       api<MonthlySheet>("/api/monthly-work", { method: "POST", body: JSON.stringify({ year: planYear, month: planMonth, userId: owner ?? null }) }),
       api<CalendarMonth>(`/api/daily-work/calendar?${calendarQuery}`),
     ]);
+    if (request !== latestLoad.current) return; // a newer date was picked meanwhile
     setDay(dayData);
     setSheet(plan);
     setCalendar(monthData);
@@ -251,10 +256,11 @@ export function DailyPage() {
             </div>
           }
         >
-          {calendar ? <MonthCalendar days={calendar.days} userName={calendar.userName} selected={date} onPick={changeDate} /> : <Loading />}
+          {calendar ? <MonthCalendar days={calendar.days} userName={calendar.userName} selected={date} canSubmit={calendar.userId === user?.id && !calendar.monthLocked} onPick={(value) => { changeDate(value); setDayOpen(true); }} /> : <Loading />}
         </Panel>
       </div>
 
+      {dayOpen ? <DayModal key={date} date={date} day={day} tasks={sheet?.tasks ?? []} onClose={() => setDayOpen(false)} onChanged={() => load()} /> : null}
       <WorkEntryModal open={open} date={date} tasks={sheet?.tasks ?? []} entries={day.entries} editing={editing} onClose={() => setOpen(false)} onSaved={() => { load().catch((err) => toast(errorText(err), "error")); }} />
     </div>
   );

@@ -236,6 +236,7 @@ export type CalendarMonth = {
   month: number;
   userId: string;
   userName: string;
+  monthLocked: boolean;
   days: CalendarDay[];
 };
 

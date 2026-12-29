@@ -6,17 +6,38 @@ import { ENTRY_STATUSES, rangesOverlap } from "../utils/format";
 import { Button, Field, Modal, inputClass, useToast } from "./ui";
 import { label } from "../utils/format";
 
-type Props = {
-  open: boolean;
+type FormProps = {
   date: string;
   tasks: MonthlyTask[];
   entries: DailyEntry[];
   editing: DailyEntry | null;
+  cancelLabel?: string;
+  onCancel: () => void;
+  onSaved: (submitted: boolean) => void | Promise<void>;
+};
+
+type Props = Omit<FormProps, "cancelLabel" | "onCancel" | "onSaved"> & {
+  open: boolean;
   onClose: () => void;
   onSaved: () => void;
 };
 
-export function WorkEntryModal({ open, date, tasks, entries, editing, onClose, onSaved }: Props) {
+export function WorkEntryModal({ open, onClose, onSaved, ...form }: Props) {
+  return (
+    <Modal open={open} title={form.editing ? "Edit work entry" : "What did you work on?"} onClose={onClose}>
+      <WorkEntryForm {...form} onCancel={onClose} onSaved={() => { onSaved(); onClose(); }} />
+    </Modal>
+  );
+}
+
+/** A new entry starts where the day's last one ended. */
+function nextSlot(entries: DailyEntry[]) {
+  const last = entries.map((entry) => entry.endTime.slice(0, 5)).sort().at(-1);
+  if (!last || last >= "23:00") return { start: "09:00", end: "10:00" };
+  return { start: last, end: `${String(Number(last.slice(0, 2)) + 1).padStart(2, "0")}${last.slice(2)}` };
+}
+
+export function WorkEntryForm({ date, tasks, entries, editing, cancelLabel = "Cancel", onCancel, onSaved }: FormProps) {
   const toast = useToast();
   const [taskId, setTaskId] = useState("");
   const [startTime, setStartTime] = useState("09:00");
@@ -28,18 +49,19 @@ export function WorkEntryModal({ open, date, tasks, entries, editing, onClose, o
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    const slot = nextSlot(entries);
     setTaskId(editing?.monthlyTaskId ?? tasks[0]?.id ?? "");
-    setStartTime(editing?.startTime ?? "09:00");
-    setEndTime(editing?.endTime ?? "10:00");
+    setStartTime(editing?.startTime ?? slot.start);
+    setEndTime(editing?.endTime ?? slot.end);
     setDescription(editing?.description ?? "");
     setStatus(editing?.status ?? "InProgress");
     setRemarks(editing?.remarks ?? "");
     setAllowOverlap(false);
-  }, [open, editing, tasks]);
+  }, [editing, tasks]);
 
-  async function submit(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const andSubmit = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "submit";
     if (!taskId) {
       toast("Add a monthly task before recording work.", "error");
       return;
@@ -58,9 +80,18 @@ export function WorkEntryModal({ open, date, tasks, entries, editing, onClose, o
     try {
       if (editing) await api(`/api/daily-work/${editing.id}`, { method: "PUT", body });
       else await api("/api/daily-work", { method: "POST", body });
-      toast(editing ? "Work entry updated." : "Work entry saved.");
-      onSaved();
-      onClose();
+      let submitted = false;
+      if (andSubmit) {
+        try {
+          await api("/api/daily-work/submit", { method: "POST", body: JSON.stringify({ workDate: date }) });
+          submitted = true;
+        } catch (error) {
+          toast(`Work entry saved, but the day was not submitted. ${errorText(error)}`, "error");
+        }
+      }
+      if (submitted) toast("Work saved and daily update submitted.");
+      else if (!andSubmit) toast(editing ? "Work entry updated." : "Work entry saved.");
+      await onSaved(submitted);
     } catch (error) {
       toast(errorText(error), "error");
     } finally {
@@ -69,8 +100,7 @@ export function WorkEntryModal({ open, date, tasks, entries, editing, onClose, o
   }
 
   return (
-    <Modal open={open} title={editing ? "Edit work entry" : "What did you work on?"} onClose={onClose}>
-      <form className="grid gap-3" onSubmit={submit}>
+      <form className="grid gap-3" onSubmit={save}>
         <Field label="Date"><input className={inputClass} value={date} readOnly /></Field>
         <Field label="Monthly task">
           <select className={inputClass} value={taskId} onChange={(event) => setTaskId(event.target.value)} required>
@@ -97,11 +127,13 @@ export function WorkEntryModal({ open, date, tasks, entries, editing, onClose, o
           <input type="checkbox" checked={allowOverlap} onChange={(event) => setAllowOverlap(event.target.checked)} />
           Allow this entry to overlap another time range
         </label>
-        <div className="mt-2 flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving || tasks.length === 0}>{saving ? "Saving…" : "Save"}</Button>
+        {tasks.length === 0 ? <p className="text-sm text-amber-800">Add a goal to this month's plan first, under My Monthly Plan.</p> : null}
+        <p className="text-xs text-muted">Save keeps the day open for more work. Once submitted, only the Admin can reopen it.</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onCancel}>{cancelLabel}</Button>
+          <Button type="submit" variant="secondary" value="save" disabled={saving || tasks.length === 0}>{saving ? "Saving…" : "Save"}</Button>
+          <Button type="submit" value="submit" disabled={saving || tasks.length === 0}>Save and submit</Button>
         </div>
       </form>
-    </Modal>
   );
 }
